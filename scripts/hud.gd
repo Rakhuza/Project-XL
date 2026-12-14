@@ -1,0 +1,135 @@
+extends CanvasLayer
+## Interface: retratos do grupo com vida e regras de IA, ouro, formação,
+## aviso de pausa, mensagens e ajuda de controles.
+
+const HELP := "Clique: mover / atacar   ·   Clique num herói, 1-4 ou F1-F4: trocar líder   ·   F: formação\nEspaço: pausa ativa (dá para dar ordens pausado)   ·   Q / E: girar câmera   ·   Roda: zoom   ·   R: reiniciar"
+
+var party = null
+
+var _list: VBoxContainer
+var _rows: Array = []
+var _info: Label
+var _pause: Label
+var _message: Label
+
+
+func setup(p) -> void:
+	party = p
+	party.changed.connect(_rebuild)
+	_rebuild()
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+	_list = VBoxContainer.new()
+	_list.position = Vector2(12, 12)
+	_list.add_theme_constant_override("separation", 8)
+	add_child(_list)
+
+	_info = _make_label(18)
+	_info.anchor_left = 1.0
+	_info.anchor_right = 1.0
+	_info.offset_left = -360.0
+	_info.offset_right = -16.0
+	_info.offset_top = 12.0
+	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	_pause = _make_label(40)
+	_pause.text = "PAUSADO"
+	_pause.anchor_left = 0.5
+	_pause.anchor_right = 0.5
+	_pause.offset_left = -200.0
+	_pause.offset_right = 200.0
+	_pause.offset_top = 24.0
+	_pause.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause.visible = false
+
+	_message = _make_label(30)
+	_message.anchor_left = 0.5
+	_message.anchor_right = 0.5
+	_message.anchor_top = 0.5
+	_message.anchor_bottom = 0.5
+	_message.offset_left = -450.0
+	_message.offset_right = 450.0
+	_message.offset_top = -40.0
+	_message.offset_bottom = 40.0
+	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.visible = false
+
+	var help := _make_label(14)
+	help.text = HELP
+	help.anchor_top = 1.0
+	help.anchor_bottom = 1.0
+	help.offset_left = 12.0
+	help.offset_right = 1200.0
+	help.offset_top = -56.0
+	help.offset_bottom = -10.0
+
+
+func _make_label(size: int) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_constant_override("outline_size", 6)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(l)
+	return l
+
+
+func show_message(text: String) -> void:
+	_message.text = text
+	_message.visible = true
+
+
+func _rebuild() -> void:
+	for c in _list.get_children():
+		c.queue_free()
+	_rows.clear()
+	if party == null:
+		return
+	for i in party.heroes.size():
+		var h = party.heroes[i]
+		var panel := PanelContainer.new()
+		var box := VBoxContainer.new()
+		panel.add_child(box)
+
+		var btn := Button.new()
+		btn.text = "%d. %s · %s" % [i + 1, h.display_name, h.class_title]
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.focus_mode = Control.FOCUS_NONE  # senão o Espaço "aperta" o botão
+		btn.pressed.connect(party.set_leader.bind(i))
+		box.add_child(btn)
+
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(280, 14)
+		bar.show_percentage = false
+		bar.max_value = h.max_hp
+		bar.value = h.hp
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.25, 0.8, 0.3)
+		bar.add_theme_stylebox_override("fill", fill)
+		box.add_child(bar)
+
+		var rules_label := Label.new()
+		rules_label.text = h.rules_text()
+		rules_label.add_theme_font_size_override("font_size", 11)
+		rules_label.modulate = Color(0.85, 0.85, 0.85)
+		box.add_child(rules_label)
+
+		_list.add_child(panel)
+		_rows.append({"hero": h, "button": btn, "bar": bar})
+
+
+func _process(_delta: float) -> void:
+	_pause.visible = get_tree().paused
+	if party == null:
+		return
+	var leader = party.get_leader()
+	for row in _rows:
+		var h = row["hero"]
+		if not is_instance_valid(h):
+			continue
+		row["bar"].value = h.hp
+		row["button"].modulate = Color(1.0, 0.85, 0.35) if h == leader else Color.WHITE
+	_info.text = "Ouro: %d\nFormação: %s  (F)" % [party.gold, party.formation_name()]
