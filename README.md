@@ -83,3 +83,25 @@ Edite a lista `"regras"` da classe em `scripts/game_data.gd`. As regras são lid
 - [ ] Profissões: Ferreiro e Alquimista, mais Mineração e Herbalismo
 - [ ] Trocar cápsulas por modelos low-poly (KayKit, Quaternius etc.)
 - [ ] Salvar e carregar
+
+## Modelos
+
+`assets/modelos/humanos/` tem os humanos base, sem equipamento, só com roupa de baixo:
+
+| Arquivo | Altura | Triângulos |
+| --- | --- | --- |
+| `humano_masculino.glb` | 1,79 m | ~7,8 mil |
+| `humano_feminino.glb` | 1,67 m | ~8,4 mil |
+
+- Pose T, olhando para +Z (frente padrão do glTF). Os ossos usam os nomes do perfil humanoide do Godot (`Hips`, `Spine`, `LeftUpperArm`…), então o retarget de animações reconhece o esqueleto sozinho.
+- Uma malha com três superfícies: `Pele`, `Roupa` e `Olhos`. Para variar tom de pele ou cor da roupa, troque o material da superfície (`set_surface_override_material`).
+- Têm UV automático, prontos para receber textura.
+
+Os modelos são gerados por script em `tools/humanos/` (precisa de `pip install bpy scikit-image`):
+
+```
+python tools/humanos/gerar_humanos.py --refazer   # gera os .glb
+python tools/humanos/previa.py previa.png         # render de conferência
+```
+
+Proporções e formas ficam em `tools/humanos/formas.py`.
