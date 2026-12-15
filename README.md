@@ -28,6 +28,7 @@ Os heróis usam os modelos humanos base (`assets/modelos/humanos`) com animaçã
 | Clique num herói, `1`–`4` ou `F1`–`F4` | trocar o líder |
 | `F` | trocar formação (Cunha, Linha, Coluna, Caixa) |
 | `Espaço` | pausa ativa |
+| `I` | janela de equipamento do líder |
 | `Q` / `E` | girar a câmera |
 | Roda do mouse | zoom |
 | `R` | reiniciar |
