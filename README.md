@@ -90,8 +90,8 @@ Edite a lista `"regras"` da classe em `scripts/game_data.gd`. As regras são lid
 
 | Arquivo | Altura | Triângulos |
 | --- | --- | --- |
-| `humano_masculino.glb` | 1,79 m | ~13,5 mil |
-| `humano_feminino.glb` | 1,67 m | ~13,1 mil |
+| `humano_masculino.glb` | 1,79 m | ~13,2 mil |
+| `humano_feminino.glb` | 1,67 m | ~13,5 mil |
 
 - Estilo semi-realista: proporções reais (envergadura ≈ altura) e musculatura leve (peitoral, dorsais, deltoides, quadríceps, panturrilhas), mais suave na mulher.
 - Pose T, olhando para +Z (frente padrão do glTF). O esqueleto tem 53 ossos com os nomes do perfil humanoide do Godot (`Hips`, `Spine`, `LeftUpperArm`, `LeftIndexProximal`…), incluindo 3 ossos por dedo. O retarget de animações reconhece tudo sozinho; só olhos e mandíbula ficam de fora.
@@ -105,6 +105,7 @@ python tools/humanos/gerar_humanos.py --refazer   # gera os .glb
 python tools/humanos/previa.py previa.png         # render de conferência
 python tools/humanos/previa.py orto.png --orto    # frente e lado, câmera ortográfica
 python tools/humanos/previa.py maos.png --maos    # testa os ossos dos dedos (punho fechado)
+python tools/humanos/previa.py vistas.png --vistas [--mulher]   # frente, lado, costas e 3/4 em pose A
 ```
 
 Proporções e formas ficam em `tools/humanos/formas.py`.

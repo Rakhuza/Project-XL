@@ -159,6 +159,7 @@ def juntas(P):
 # --------------------------------------------------------------------------
 # Mãos: palma para baixo, polegar para a frente (-Y), dedos ao longo de X
 # --------------------------------------------------------------------------
+CABECA_DY = 0.012
 DEDOS = ("Thumb", "Index", "Middle", "Ring", "Little")
 
 
@@ -254,28 +255,34 @@ def corpo(P):
         return tuple(v * (0.75 + 0.25 * mu) for v in r)
 
     # ---- tronco
-    gl = (0.086, 0.068, 0.090) if not fem else (0.094, 0.076, 0.096)
+    gl = (0.084, 0.072, 0.090) if not fem else (0.092, 0.078, 0.096)
     il = (0.045, 0.065, 0.050) if not fem else (0.055, 0.074, 0.060)
     partes += [
         (ellipsoid((0, 0.006, 0.972), P["pelve"]), 0.0),
         (ellipsoid((0, -0.004, 1.105), P["cintura"]), 0.07),
         (ellipsoid((0, 0.008, 1.290), P["caixa"]), 0.07),
         # cintura escapular: liga o alto do peito aos ombros
-        (ellipsoid((0, 0.012, 1.385), (sx + 0.005, 0.092 if not fem else 0.085, 0.072)), 0.05),
+        (ellipsoid((0, 0.012, 1.385 if not fem else 1.372), (sx + 0.005, 0.092 if not fem else 0.084, 0.072 if not fem else 0.064)), 0.05),
         (ellipsoid((0, -0.046, 1.130), M((0.072, 0.034, 0.110))), 0.04),   # abdômen
     ]
     for s in (1.0, -1.0):
         partes += [
             (ellipsoid((s * 0.088, 0.004, 1.050), M((0.045, 0.065, 0.075))), 0.035),  # oblíquos
-            (ellipsoid((s * 0.105, 0.040, 1.235), M((0.062, 0.060, 0.115))), 0.05),  # dorsais
+            (ellipsoid((s * (0.076 if not fem else 0.066), 0.010, 1.165),
+                       (0.074 if not fem else 0.060, 0.082, 0.135)), 0.05),             # flancos
+            (ellipsoid((s * 0.104, 0.046, 1.290), (0.048 * (0.55 + 0.45 * mu), 0.052, 0.092)), 0.045),  # dorsais
             (ellipsoid((s * 0.080, 0.075, 1.350), M((0.072, 0.035, 0.075))), 0.04),  # escápulas
-            (ellipsoid((s * 0.070, 0.058, 0.915), gl), 0.05),                         # glúteos
-            (ellipsoid((s * 0.108, 0.000, 0.975), il), 0.045),                        # quadril
+            (ellipsoid((s * 0.068, 0.064, 0.915), gl), 0.045),                        # glúteos
         ]
+        if fem:
+            partes.append((ellipsoid((s * 0.100, 0.012, 0.905), (0.080, 0.088, 0.115)), 0.06))  # quadril→coxa
+        else:
+            partes.append((ellipsoid((s * 0.108, 0.000, 0.975), il), 0.045))                     # crista ilíaca
+            partes.append((ellipsoid((s * 0.092, 0.010, 0.905), (0.066, 0.080, 0.100)), 0.045))  # quadril→coxa
         if fem:
             partes.append((ellipsoid((s * 0.066, -0.060, 1.275), (0.064, 0.058, 0.060)), 0.03))
         else:
-            partes.append((ellipsoid((s * 0.066, -0.058, 1.322), (0.080, 0.046, 0.060)), 0.035))  # peitorais
+            partes.append((ellipsoid((s * 0.066, -0.066, 1.326), (0.080, 0.046, 0.058)), 0.030))  # peitorais
     if not fem:
         # volume na frente da pelve (coberto pela roupa de baixo)
         partes.append((ellipsoid((0.0, -0.080, 0.890), (0.034, 0.026, 0.042)), 0.035))
@@ -284,24 +291,31 @@ def corpo(P):
     pr = P["pescoco_r"]
     partes += [
         (cone((0, 0.012, 1.40), J["pescoco"], pr * 1.15, pr), 0.04),
-        (cone(J["pescoco"], (0, 0.0, 1.585), pr, pr * 0.92), 0.03),
+        (cone(J["pescoco"], (0, 0.012, 1.560), pr, pr * 0.90), 0.025),
     ]
+    # base do pescoço: massa do trapézio de ombro a ombro (sem vão sob o trapézio)
+    partes.append((ellipsoid((0, 0.030, 1.440 if not fem else 1.432),
+                             (sx - 0.020, 0.068 if not fem else 0.060, 0.062 if not fem else 0.055)), 0.05))
     for s in (1.0, -1.0):
         partes += [
-            (cone((s * 0.025, 0.030, 1.505), (s * (sx - 0.010), 0.020, az + 0.018),
-                  0.040 * (0.8 + 0.2 * mu), 0.032), 0.06),
-            (cone((s * 0.025, -0.058, 1.432), (s * (sx - 0.020), -0.030, az + 0.008), 0.009, 0.008), 0.030),
+            # trapézio: da base do crânio até o ombro, em linha reta
+            (cone((s * 0.018, 0.032 + CABECA_DY, 1.560), (s * (sx - 0.010), 0.020, az + 0.018),
+                  0.026, 0.034 if not fem else 0.028), 0.05),
         ]
+        if not fem:  # clavícula (na mulher fica sutil demais e só criava um vinco)
+            partes.append((cone((s * 0.025, -0.058, 1.432), (s * (sx - 0.020), -0.030, az + 0.008),
+                                0.009, 0.008), 0.030))
 
-    # ---- cabeça
+    # ---- cabeça (CABECA_DY recua a cabeça inteira em relação ao tronco)
+    h = CABECA_DY
     partes += [
-        (ellipsoid((0, -0.005, 1.672), (0.081, 0.100, 0.112)), 0.04),
-        (ellipsoid((0, 0.018, 1.700), (0.080, 0.088, 0.088)), 0.03),
-        (ellipsoid((0, -0.042, 1.600), (0.068 if not fem else 0.060, 0.066, 0.058)), 0.035),
-        (ellipsoid((0, -0.083, 1.702), (0.060, 0.022, 0.014)), 0.025),
-        (ellipsoid((0, -0.106, 1.652), (0.014 if fem else 0.016, 0.017, 0.024 if fem else 0.026)), 0.015),
-        (ellipsoid((0.081, 0.004, 1.665), (0.012, 0.024, 0.033)), 0.012),
-        (ellipsoid((-0.081, 0.004, 1.665), (0.012, 0.024, 0.033)), 0.012),
+        (ellipsoid((0, -0.005 + h, 1.672), (0.081, 0.100, 0.112)), 0.03),
+        (ellipsoid((0, 0.018 + h, 1.700), (0.080, 0.088, 0.088)), 0.03),
+        (ellipsoid((0, -0.042 + h, 1.600), (0.066 if not fem else 0.058, 0.066, 0.056)), 0.018),  # maxilar
+        (ellipsoid((0, -0.083 + h, 1.702), (0.060, 0.022, 0.014)), 0.025),
+        (ellipsoid((0, -0.106 + h, 1.652), (0.014 if fem else 0.016, 0.017, 0.024 if fem else 0.026)), 0.015),
+        (ellipsoid((0.081, 0.004 + h, 1.665), (0.012, 0.024, 0.033)), 0.012),
+        (ellipsoid((-0.081, 0.004 + h, 1.665), (0.012, 0.024, 0.033)), 0.012),
     ]
 
     for lado, s in (("E", 1.0), ("D", -1.0)):
@@ -347,8 +361,8 @@ def corpo(P):
         partes.append((ellipsoid(tuple(pul), (0.020, ar[1] * 0.95, ar[1] * 0.85)), 0.01))
 
     entalhes = [
-        (ellipsoid((0.033, -0.108, 1.677), (0.021, 0.014, 0.013)), 0.008),   # órbitas
-        (ellipsoid((-0.033, -0.108, 1.677), (0.021, 0.014, 0.013)), 0.008),
+        (ellipsoid((0.033, -0.108 + CABECA_DY, 1.677), (0.021, 0.014, 0.013)), 0.008),   # órbitas
+        (ellipsoid((-0.033, -0.108 + CABECA_DY, 1.677), (0.021, 0.014, 0.013)), 0.008),
     ]
     for s in (1.0, -1.0):
         # arco por dentro do pé
@@ -357,8 +371,8 @@ def corpo(P):
 
 
 def olhos(P):
-    a = ellipsoid((0.033, -0.097, 1.677), (0.0125, 0.009, 0.0085))
-    b = ellipsoid((-0.033, -0.097, 1.677), (0.0125, 0.009, 0.0085))
+    a = ellipsoid((0.033, -0.097 + CABECA_DY, 1.677), (0.0125, 0.009, 0.0085))
+    b = ellipsoid((-0.033, -0.097 + CABECA_DY, 1.677), (0.0125, 0.009, 0.0085))
     return lambda x, y, z: np.minimum(a(x, y, z), b(x, y, z))
 
 

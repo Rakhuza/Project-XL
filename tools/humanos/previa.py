@@ -56,7 +56,24 @@ def pose(arm):
     girar(arm, "Head", Vector((0, 0, 1)), -20)
 
 
-if ORTO:
+VISTAS = "--vistas" in sys.argv
+if VISTAS:
+    # frente, lado, costas e 3/4 de um personagem só, de perto
+    nome = "humano_feminino" if "--mulher" in sys.argv else "humano_masculino"
+    for i, rot in enumerate((0, 90, 180, 35) if "--cabeca" not in sys.argv else (0, 90, 180)):
+        a = importar(nome, 0.0, False)
+        # pose A: braços abaixados para não esconder o tronco
+        girar(a, "LeftUpperArm", Vector((0, 1, 0)), 60)
+        girar(a, "RightUpperArm", Vector((0, 1, 0)), -60)
+        for o in [o for o in bpy.data.objects if o.parent is None and o.type == "ARMATURE" and o is a]:
+            o.location.x = (-1.65 + i * 1.1) if "--cabeca" not in sys.argv else (-1.65 + i * 0.55)
+            o.rotation_mode = "XYZ"
+            o.rotation_euler.z = math.radians(rot)
+    FOCO = False
+    ORTO = True
+if VISTAS:
+    pass
+elif ORTO:
     FOCO = False
     importar("humano_masculino", -1.0, False)
     importar("humano_feminino", 0.75, False)
@@ -109,8 +126,11 @@ cena.collection.objects.link(cam)
 cena.camera = cam
 if ORTO:
     cam_d.type = "ORTHO"
-    cam_d.ortho_scale = 5.2
+    cam_d.ortho_scale = 4.6 if VISTAS else 5.2
     cam.location = Vector((0, -6, 0.9))
+    if "--cabeca" in sys.argv:
+        cam_d.ortho_scale = 1.4
+        cam.location = Vector((-1.1, -6, 1.50))
     cam.rotation_euler = (math.radians(90), 0, 0)
     alvo = None
 elif MAOS:
