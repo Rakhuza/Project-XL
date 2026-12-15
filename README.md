@@ -90,10 +90,10 @@ Edite a lista `"regras"` da classe em `scripts/game_data.gd`. As regras são lid
 
 | Arquivo | Altura | Triângulos |
 | --- | --- | --- |
-| `humano_masculino.glb` | 1,79 m | ~15,8 mil |
-| `humano_feminino.glb` | 1,67 m | ~15 mil |
+| `humano_masculino.glb` | 1,79 m | ~17,4 mil |
+| `humano_feminino.glb` | 1,67 m | ~16 mil |
 
-- Estilo semi-realista: proporções reais (envergadura ≈ altura) e musculatura leve (peitoral, dorsais, deltoides, quadríceps, panturrilhas), mais suave na mulher.
+- Estilo semi-realista: proporções reais (envergadura ≈ altura) e musculatura leve (peitoral, dorsais, deltoides, quadríceps, panturrilhas), mais suave na mulher. Rosto com boca, lábios, nariz, maçãs, queixo, sobrancelhas e pálpebras; traços mais delicados na mulher.
 - Pose T, olhando para +Z (frente padrão do glTF). O esqueleto tem 53 ossos com os nomes do perfil humanoide do Godot (`Hips`, `Spine`, `LeftUpperArm`, `LeftIndexProximal`…), incluindo 3 ossos por dedo. O retarget de animações reconhece tudo sozinho; só olhos e mandíbula ficam de fora.
 - Uma malha com três superfícies: `Pele`, `Roupa` e `Olhos`. Para variar tom de pele ou cor da roupa, troque o material da superfície (`set_surface_override_material`).
 - Têm UV automático, prontos para receber textura.

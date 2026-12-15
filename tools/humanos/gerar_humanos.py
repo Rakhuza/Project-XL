@@ -23,7 +23,7 @@ import formas  # noqa: E402
 import malhas  # noqa: E402
 
 TMP = os.environ.get("HUMANOS_TMP", "/tmp/humanos")
-QUADS_CORPO = 6500
+QUADS_CORPO = 6000
 TRIS_MAO = 2400
 
 CORES = {
@@ -137,7 +137,7 @@ def decimar(ob, alvo, proteger_acima=None, proteger_maos=9.0):
         ob.vertex_groups.remove(g)
 
 
-def retopologia(ob, quads, rosto=(), escala=1.0):
+def retopologia(ob, quads, rosto=(), escala=1.0, alvo_cabeca=None, z_cabeca=1.475):
     """Malha em quads uniforme (QuadriFlow), boa para deformar com o esqueleto."""
     alvo = ob.copy()
     alvo.data = ob.data.copy()
@@ -188,7 +188,34 @@ def retopologia(ob, quads, rosto=(), escala=1.0):
     sw.wrap_method = "NEAREST_SURFACEPOINT"
     bpy.ops.object.modifier_apply(modifier=sw.name)
     bpy.data.objects.remove(alvo)
-    desfazer_dobras(ob)
+    if alvo_cabeca is not None:
+        # a cabeça projeta numa malha bem mais fina (detalhes de milímetros do rosto)
+        co = np.array([v.co for v in ob.data.vertices]) / escala
+        z, ax = co[:, 2], np.abs(co[:, 0])
+        # só pescoço e cabeça (os ombros ficam fora, mesmo na mesma altura)
+        peso = np.clip((z - z_cabeca) / 0.04, 0.0, 1.0) * np.clip((0.10 - ax) / 0.02, 0.0, 1.0)
+        g = ob.vertex_groups.new(name="_cabeca")
+        for p in np.unique(np.round(peso[peso > 0], 2)):
+            g.add(np.nonzero(np.abs(np.round(peso, 2) - p) < 1e-9)[0].tolist(), float(p), "REPLACE")
+        # relaxar e reprojetar: alisa a malha da cabeça e projeta de novo, algumas
+        # vezes, para os vértices não se amontoarem nas concavidades (boca, narinas)
+        cab = np.nonzero(peso > 0)[0]
+        for i in range(6):
+            if i > 0:
+                bm = bmesh.new()
+                bm.from_mesh(ob.data)
+                bm.verts.ensure_lookup_table()
+                bmesh.ops.smooth_vert(bm, verts=[bm.verts[j] for j in cab], factor=0.6,
+                                      use_axis_x=True, use_axis_y=True, use_axis_z=True)
+                bm.to_mesh(ob.data)
+                bm.free()
+            sw = ob.modifiers.new("swc", "SHRINKWRAP")
+            sw.target = alvo_cabeca
+            sw.wrap_method = "NEAREST_SURFACEPOINT"
+            sw.vertex_group = "_cabeca"
+            bpy.ops.object.modifier_apply(modifier=sw.name)
+        ob.vertex_groups.remove(ob.vertex_groups["_cabeca"])
+    desfazer_dobras(ob, ignorar=lambda c: c.z > 1.50 * escala and abs(c.x) < 0.09 * escala)
     alisar_zona(ob, lambda c: abs(c.x) < 0.075 * escala and 0.71 * escala < c.z < 0.93 * escala)
 
 
@@ -203,7 +230,7 @@ def alisar_zona(ob, dentro, passadas=8):
     bm.free()
 
 
-def desfazer_dobras(ob, max_iter=20):
+def desfazer_dobras(ob, max_iter=20, ignorar=None):
     """Alisa vértices onde faces vizinhas viraram uma contra a outra (projeção em cantos côncavos)."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
@@ -212,6 +239,8 @@ def desfazer_dobras(ob, max_iter=20):
         ruins = set()
         for e in bm.edges:
             if len(e.link_faces) == 2 and e.link_faces[0].normal.dot(e.link_faces[1].normal) < 0.2:
+                if ignorar is not None and ignorar(e.verts[0].co):
+                    continue
                 for v in e.verts:
                     ruins.add(v)
                     ruins.update(o for le in v.link_edges for o in le.verts)
@@ -488,7 +517,9 @@ def gerar_malhas(P):
         return cam
     vestido, body = formas.corpo_vestido(P)
     v, t = malhas.malha(vestido)
-    ev, et = malhas.malha(formas.olhos(P), filtro=lambda x, y, z: vestido(x, y, z) + 0.0005)
+    ev, et = malhas.malha(formas.olhos(P), filtro=lambda x, y, z: vestido(x, y, z) + 0.0005,
+                          caixa=((-0.06, -0.14, 1.64), (0.06, -0.06, 1.72)), passo=0.001)
+    cv, ct = malhas.malha(vestido, caixa=((-0.115, -0.16, 1.46), (0.115, 0.15, 1.81)), passo=0.0015)
     maos = {}
     for lado in ("E", "D"):
         w = np.array(formas.juntas(P)["pulso" + lado])
@@ -496,7 +527,7 @@ def gerar_malhas(P):
         xa, xb = sorted((w[0] - sx * 0.08, w[0] + sx * 0.24))
         caixa = ((xa, -0.11, w[2] - 0.06), (xb, 0.08, w[2] + 0.05))
         maos["m%sv" % lado], maos["m%st" % lado] = malhas.malha(formas.mao(P, lado), caixa=caixa, passo=0.0012)
-    np.savez(cam, v=v, t=t, ev=ev, et=et, **maos)
+    np.savez(cam, v=v, t=t, ev=ev, et=et, cv=cv, ct=ct, **maos)
     return cam
 
 
@@ -510,15 +541,19 @@ def construir(P):
     corpo = objeto_malha(nome + "_malha", dados["v"] * s, dados["t"], col)
     olhos = objeto_malha(nome + "_olhos", dados["ev"] * s, dados["et"], col)
     maos = [objeto_malha(nome + "_mao" + l, dados["m%sv" % l] * s, dados["m%st" % l], col) for l in "ED"]
-    retopologia(corpo, QUADS_CORPO, escala=s, rosto=(
+    alvo_cab = objeto_malha(nome + "_cabeca_fina", dados["cv"] * s, dados["ct"], col)
+    retopologia(corpo, QUADS_CORPO, escala=s, alvo_cabeca=alvo_cab, rosto=(
         lambda c: c.z > 1.55 * s,
-        lambda c: c.z > 1.60 * s and c.z < 1.73 * s and c.y < -0.06 * s,
+        lambda c: c.z > 1.585 * s and c.z < 1.73 * s and c.y < -0.06 * s,
+        # boca, nariz e olhos
+        lambda c: 1.585 * s < c.z < 1.712 * s and abs(c.x) < 0.056 * s and c.y < -0.074 * s,
         lambda c: c.z < 0.13 * s,   # pés
         # frente do tronco (abdômen e peitoral)
         lambda c: 1.02 * s < c.z < 1.38 * s and c.y < -0.03 * s and abs(c.x) < 0.15 * s,
     ))
+    bpy.data.objects.remove(alvo_cab)
     cortar_bordas_roupa(corpo, P, s)
-    decimar(olhos, 120)
+    decimar(olhos, 300)
     for m in maos:
         decimar(m, TRIS_MAO)
 

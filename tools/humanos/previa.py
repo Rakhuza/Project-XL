@@ -133,7 +133,7 @@ if ORTO:
         cam.location = Vector((-1.1, -6, 1.50))
     if "--zoom" in sys.argv:
         zz = float(sys.argv[sys.argv.index("--zoom") + 1])
-        cam_d.ortho_scale = 1.6
+        cam_d.ortho_scale = float(sys.argv[sys.argv.index("--escala") + 1]) if "--escala" in sys.argv else 1.6
         cam.location = Vector((-1.1, -6, zz))
 
     cam.rotation_euler = (math.radians(90), 0, 0)
@@ -166,5 +166,24 @@ cena.render.resolution_x = 1100 if (FOCO or MAOS or PES) else 1600
 cena.render.resolution_y = 800
 cena.render.filepath = SAIDA
 cena.view_settings.view_transform = "Standard"
-bpy.ops.render.render(write_still=True)
+if "--grade" in sys.argv:
+    # mesma região em frente, lado e costas, lado a lado num só PNG
+    import numpy as _np
+    cena.render.resolution_x = cena.render.resolution_y = 600
+    quadros = []
+    for i in range(3):
+        cam.location.x = -1.65 + i * 0.55
+        cena.render.filepath = SAIDA + f".{i}.png"
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(cena.render.filepath)
+        px = _np.array(img.pixels[:]).reshape(600, 600, 4)[::-1]
+        quadros.append(px)
+    grade = _np.concatenate(quadros, axis=1)
+    out = bpy.data.images.new("grade", 1800, 600, alpha=True)
+    out.pixels = grade[::-1].ravel()
+    out.filepath_raw = SAIDA
+    out.file_format = "PNG"
+    out.save()
+else:
+    bpy.ops.render.render(write_still=True)
 print("ok", SAIDA)
