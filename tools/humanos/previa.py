@@ -11,18 +11,23 @@ PASTA = os.path.join(AQUI, "..", "..", "assets", "modelos", "humanos")
 SAIDA = sys.argv[1] if len(sys.argv) > 1 else "/tmp/previa.png"
 FOCO = "--rosto" in sys.argv or "--quadril" in sys.argv
 QUADRIL = "--quadril" in sys.argv
+ORTO = "--orto" in sys.argv
+MAOS = "--maos" in sys.argv
+PES = "--pes" in sys.argv
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 cena = bpy.context.scene
 
 
-def importar(nome, x, posar):
+def importar(nome, x, posar, rotz=0.0):
     antes = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(PASTA, nome + ".glb"))
     novos = [o for o in bpy.data.objects if o not in antes]
     raiz = [o for o in novos if o.parent is None]
     for o in raiz:
         o.location.x += x
+        o.rotation_mode = "XYZ"
+        o.rotation_euler.z += math.radians(rotz)
     arm = next(o for o in novos if o.type == "ARMATURE")
     bpy.context.view_layer.update()
     if posar:
@@ -51,7 +56,24 @@ def pose(arm):
     girar(arm, "Head", Vector((0, 0, 1)), -20)
 
 
-if FOCO:
+if ORTO:
+    FOCO = False
+    importar("humano_masculino", -1.0, False)
+    importar("humano_feminino", 0.75, False)
+    importar("humano_masculino", -2.25, False, 90)
+    importar("humano_feminino", 2.15, False, 90)
+elif MAOS or PES:
+    FOCO = False
+    nome = "humano_feminino" if "--mulher" in sys.argv else "humano_masculino"
+    a = importar(nome, 0.0, False)
+    if MAOS:
+        # mão esquerda fechada, direita aberta: testa os ossos dos dedos
+        for dedo in ("Index", "Middle", "Ring", "Little"):
+            for seg, ang in (("Proximal", 70), ("Intermediate", 80), ("Distal", 50)):
+                girar(a, "Left" + dedo + seg, Vector((0, 1, 0)), ang)
+        girar(a, "LeftThumbProximal", Vector((0, 1, 0)), 25)
+        girar(a, "LeftThumbDistal", Vector((0, 1, 0)), 35)
+elif FOCO:
     afast = 0.24 if QUADRIL else 0.13
     importar("humano_masculino", -afast, False)
     importar("humano_feminino", afast, False)
@@ -85,7 +107,21 @@ cam_d = bpy.data.cameras.new("cam")
 cam = bpy.data.objects.new("cam", cam_d)
 cena.collection.objects.link(cam)
 cena.camera = cam
-if FOCO:
+if ORTO:
+    cam_d.type = "ORTHO"
+    cam_d.ortho_scale = 5.2
+    cam.location = Vector((0, -6, 0.9))
+    cam.rotation_euler = (math.radians(90), 0, 0)
+    alvo = None
+elif MAOS:
+    alvo = Vector((0.82, -0.02, 1.42))
+    cam.location = Vector((0.95, -0.45, 1.80))
+    cam_d.lens = 60
+elif PES:
+    alvo = Vector((0, -0.05, 0.08))
+    cam.location = Vector((0.55, -1.2, 0.55))
+    cam_d.lens = 70
+elif FOCO:
     alvo = Vector((0, 0, 1.0 if QUADRIL else 1.58))
     cam.location = Vector((0.45, -1.8, 1.1)) if QUADRIL else Vector((0.35, -1.3, 1.68))
     cam_d.lens = 85
@@ -93,14 +129,15 @@ else:
     alvo = Vector((0, 0, 0.9))
     cam.location = Vector((1.6, -9.0, 2.4))
     cam_d.lens = 50
-d = alvo - cam.location
-cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+if alvo is not None:
+    d = alvo - cam.location
+    cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
 
 cena.render.engine = "CYCLES"
 cena.cycles.device = "CPU"
 cena.cycles.samples = 24
 cena.cycles.use_denoising = True
-cena.render.resolution_x = 1100 if FOCO else 1600
+cena.render.resolution_x = 1100 if (FOCO or MAOS or PES) else 1600
 cena.render.resolution_y = 800
 cena.render.filepath = SAIDA
 cena.view_settings.view_transform = "Standard"

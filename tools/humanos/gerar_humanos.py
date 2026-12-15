@@ -24,6 +24,7 @@ import malhas  # noqa: E402
 
 TMP = os.environ.get("HUMANOS_TMP", "/tmp/humanos")
 QUADS_CORPO = 6500
+TRIS_MAO = 2400
 
 CORES = {
     "humano_masculino": dict(pele=(0.78, 0.56, 0.42), roupa=(0.70, 0.64, 0.52)),
@@ -50,6 +51,25 @@ for _lado, _s in (("Left", "E"), ("Right", "D")):
         (_lado + "Foot", "tornozelo" + _s, "pe" + _s, _lado + "LowerLeg"),
         (_lado + "Toes", "pe" + _s, "dedos" + _s, _lado + "Foot"),
     ]
+
+
+SEGMENTOS = {"Thumb": ("Metacarpal", "Proximal", "Distal")}
+for _d in ("Index", "Middle", "Ring", "Little"):
+    SEGMENTOS[_d] = ("Proximal", "Intermediate", "Distal")
+
+
+def ossos_dedos(P, s):
+    """[(nome, cabeça, ponta, pai, lado, dedo)] já na escala do personagem."""
+    lista = []
+    for lado, nome_lado in (("E", "Left"), ("D", "Right")):
+        for dedo, (pts, _) in formas.dedos(P, lado).items():
+            pai = nome_lado + "Hand"
+            for i, seg in enumerate(SEGMENTOS[dedo]):
+                nome = nome_lado + dedo + seg
+                lista.append((nome, tuple(c * s for c in pts[i]), tuple(c * s for c in pts[i + 1]),
+                              pai, nome_lado, dedo))
+                pai = nome
+    return lista
 
 
 # --------------------------------------------------------------------------
@@ -169,7 +189,7 @@ def retopologia(ob, quads, rosto=(), escala=1.0):
     bpy.ops.object.modifier_apply(modifier=sw.name)
     bpy.data.objects.remove(alvo)
     desfazer_dobras(ob)
-    alisar_zona(ob, lambda c: abs(c.x) < 0.07 * escala and 0.76 * escala < c.z < 0.93 * escala)
+    alisar_zona(ob, lambda c: abs(c.x) < 0.075 * escala and 0.71 * escala < c.z < 0.93 * escala)
 
 
 def alisar_zona(ob, dentro, passadas=8):
@@ -241,33 +261,73 @@ def relevo_roupa(ob, mm=2.5):
 
 
 def classificar_roupa(ob, regiao, s):
-    """Material 1 (Roupa) nas faces dentro da região da roupa de baixo."""
+    """Material 1 (Roupa) nas faces com todos os vértices dentro da região.
+    Os cortes deixam vértices exatamente na borda, então a borda fica limpa."""
     me = ob.data
-    c = np.array([p.center for p in me.polygons], dtype=np.float32) / s
-    roupa = regiao(c[:, 0], c[:, 1], c[:, 2]) < 0.0
-    # limpa faces isoladas (voto da vizinhança, 2 passadas)
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bm.faces.ensure_lookup_table()
-    viz = [[g.index for e in f.edges for g in e.link_faces if g.index != f.index] for f in bm.faces]
-    bm.free()
-    for _ in range(0):
-        novo = roupa.copy()
-        for i, nb in enumerate(viz):
-            if nb:
-                frac = roupa[nb].mean()
-                if frac >= 0.67:
-                    novo[i] = True
-                elif frac <= 0.33:
-                    novo[i] = False
-        roupa = novo
+    co = np.array([v.co for v in me.vertices], dtype=np.float32) / s
+    dentro = regiao(co[:, 0], co[:, 1], co[:, 2]) <= 2e-4
+    roupa = np.array([all(dentro[i] for i in p.vertices) for p in me.polygons])
     me.polygons.foreach_set("material_index", roupa.astype(np.int32))
+
+
+def J_mao(P, s):
+    J = formas.juntas(P)
+    return {l: (np.array(J["cotovelo" + l]) * s, np.array(J["pulso" + l]) * s) for l in "ED"}
+
+
+def soldar_maos(ob, juntas_mao):
+    """Corta o antebraço do corpo e o "cabo" da malha da mão perto do pulso e
+    liga as duas bordas com uma faixa de faces: a mão vira parte da mesma malha."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    parte = bm.verts.layers.int.get("parte")
+    for codigo, l in ((1, "E"), (2, "D")):
+        cot, pul = juntas_mao[l]
+        u = (pul - cot) / np.linalg.norm(pul - cot)
+        U = Vector(u)
+        comp = float(np.linalg.norm(pul - cot))
+        corte_corpo = Vector(pul - u * 0.030 * comp / 0.26)
+        corte_mao = Vector(pul - u * 0.017 * comp / 0.26)
+
+        def da(f, c):
+            return all(v[parte] == c for v in f.verts)
+
+        def cortar(c, ponto, manter_antes):
+            perto = [f for f in bm.faces if da(f, c) and abs((f.calc_center_median() - ponto).dot(U)) < 0.05]
+            geom = list({v for f in perto for v in f.verts}) + list({e for f in perto for e in f.edges}) + perto
+            bmesh.ops.bisect_plane(bm, geom=geom, plane_co=ponto, plane_no=U, dist=1e-6)
+            fora = [f for f in bm.faces if da(f, c) and
+                    ((f.calc_center_median() - ponto).dot(U) > 0) == manter_antes]
+            # só o que está do lado do braço certo (o outro braço fica longe no eixo do braço)
+            fora = [f for f in fora if (f.calc_center_median() - ponto).length < 0.30]
+            bmesh.ops.delete(bm, geom=fora, context="FACES")
+
+        cortar(0, corte_corpo, True)
+        cortar(codigo, corte_mao, False)
+        bordas = [e for e in bm.edges if e.is_boundary and
+                  min(abs((v.co - corte_corpo).dot(U)) for v in e.verts) < 0.003 or
+                  (e.is_boundary and min(abs((v.co - corte_mao).dot(U)) for v in e.verts) < 0.003
+                   and (e.verts[0].co - corte_mao).length < 0.08)]
+        bordas = [e for e in bordas if (e.verts[0].co - corte_corpo).length < 0.08]
+        bmesh.ops.bridge_loops(bm, edges=bordas)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def normais_ponderadas(ob):
+    """Normais ponderadas pela área: triângulos finos (dos cortes) não sujam o sombreamento."""
+    ativar(ob)
+    mod = ob.modifiers.new("wn", "WEIGHTED_NORMAL")
+    mod.mode = "FACE_AREA"
+    mod.weight = 50
+    bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
 # --------------------------------------------------------------------------
 # Esqueleto e pesos
 # --------------------------------------------------------------------------
-def criar_esqueleto(nome, J, colecao):
+def criar_esqueleto(nome, J, colecao, dedos=()):
     arm = bpy.data.armatures.new(nome + "_esqueleto")
     ob = bpy.data.objects.new(nome, arm)
     colecao.objects.link(ob)
@@ -284,8 +344,19 @@ def criar_esqueleto(nome, J, colecao):
         e.parent = eb[pai]
         if pai != "Root" and (Vector(eb[pai].tail) - Vector(J[a])).length < 1e-4:
             e.use_connect = True
+    for osso, cab, ponta, pai, _, _ in dedos:
+        e = eb.new(osso)
+        e.head = cab
+        e.tail = ponta
+        e.parent = eb[pai]
+        if not pai.endswith("Hand"):
+            e.use_connect = True
+    nomes_dedos = {d[0] for d in dedos}
     for e in eb:
-        if any(k in e.name for k in ("Arm", "Hand", "Shoulder")):
+        if e.name in nomes_dedos and "Thumb" in e.name:
+            # polegar: dobra na direção da palma
+            e.align_roll(Vector((0, 0.6, 1)))
+        elif any(k in e.name for k in ("Arm", "Hand", "Shoulder")) or e.name in nomes_dedos:
             e.align_roll(Vector((0, 0, 1)))
         elif e.name != "Root":
             e.align_roll(Vector((0, -1, 0)))
@@ -298,7 +369,36 @@ def _ss(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def calcular_pesos(ob, J, s, olhos_idx):
+def _dist_segmento(v, A, B):
+    AB = B - A
+    t = np.clip(((v - A) @ AB) / (AB @ AB), 0, 1)
+    return np.linalg.norm(v - (A + t[:, None] * AB), axis=1)
+
+
+def pesos_mao(v, J, s, lado, dedos):
+    """Pesos da malha da mão: cada vértice só ouve o dedo mais próximo,
+    para um dedo não puxar o vizinho."""
+    sufixo = "E" if lado == "Left" else "D"
+    nomes = [lado + "LowerArm", lado + "Hand"]
+    segs = [(J["cotovelo" + sufixo], J["pulso" + sufixo]), (J["pulso" + sufixo], J["mao_fim" + sufixo])]
+    dono = [None, None]
+    for nome, cab, ponta, _, l, dedo in dedos:
+        if l == lado:
+            nomes.append(nome)
+            segs.append((cab, ponta))
+            dono.append(dedo)
+    D = np.stack([_dist_segmento(v, np.array(a) / s, np.array(b) / s) for a, b in segs], axis=1)
+    lista_dedos = sorted({d for d in dono if d})
+    dmin = np.stack([D[:, [i for i, d in enumerate(dono) if d == dd]].min(axis=1) for dd in lista_dedos], axis=1)
+    perto = np.array(lista_dedos)[dmin.argmin(axis=1)]
+    W = 1.0 / (D + 0.002) ** 6
+    for i, d in enumerate(dono):
+        if d:
+            W[:, i] *= (perto == d)
+    return nomes, W
+
+
+def calcular_pesos(ob, J, s, olhos_idx, partes=None, dedos=()):
     """Pesos por distância aos ossos, com máscaras por região do corpo.
 
     Funciona bem para um boneco em pose T e é previsível (o bone heat do
@@ -313,7 +413,11 @@ def calcular_pesos(ob, J, s, olhos_idx):
     lado_dir = 1.0 - lado_esq
     braco = _ss(1.25, 1.32, z)              # altura dos braços
     pernas = 1.0 - _ss(0.93, 1.03, z)       # abaixo do quadril
-    fora_tronco = _ss(0.17, 0.25, ax) * braco
+    # transição tronco→braço: no alto do ombro começa cedo; na axila, mais para fora
+    az = Js["ombroE"][2]
+    alto = _ss(az - 0.07, az - 0.01, z)
+    x0 = 0.17 - 0.05 * alto
+    fora_tronco = np.clip((ax - x0) / 0.07, 0, 1) ** 2 * (3 - 2 * np.clip((ax - x0) / 0.07, 0, 1)) * braco
 
     nomes, W = [], []
     for osso, a, b, _ in OSSOS:
@@ -328,7 +432,8 @@ def calcular_pesos(ob, J, s, olhos_idx):
         if "Shoulder" in osso:
             w *= braco * _ss(0.03, 0.10, ax)
         elif "UpperArm" in osso:
-            w *= braco * _ss(0.13, 0.20, ax)
+            t = np.clip((ax - (x0 - 0.03)) / 0.07, 0, 1)
+            w *= braco * t * t * (3 - 2 * t)
         elif "LowerArm" in osso or "Hand" in osso:
             w *= braco * _ss(0.30, 0.40, ax)
         elif any(k in osso for k in ("Leg", "Foot", "Toes")):
@@ -344,6 +449,21 @@ def calcular_pesos(ob, J, s, olhos_idx):
         nomes.append(osso)
         W.append(w)
     W = np.stack(W, axis=1)
+    # mãos: pesos próprios, por dedo
+    if partes is not None and dedos:
+        W[partes > 0] *= np.array([("Hand" in n) or ("LowerArm" in n) for n in nomes], float)
+        extras = [d[0] for d in dedos]
+        W = np.concatenate([W, np.zeros((len(W), len(extras)))], axis=1)
+        todos = nomes + extras
+        for codigo, lado in ((1, "Left"), (2, "Right")):
+            idx = np.nonzero(partes == codigo)[0]
+            if len(idx) == 0:
+                continue
+            nm, Wm = pesos_mao(v[idx], J, s, lado, dedos)
+            W[idx] = 0.0
+            for j, n in enumerate(nm):
+                W[idx, todos.index(n)] = Wm[:, j]
+        nomes = todos
     # 4 ossos por vértice, normalizado
     corte = np.sort(W, axis=1)[:, -4][:, None]
     W = np.where(W >= corte, W, 0.0)
@@ -369,7 +489,14 @@ def gerar_malhas(P):
     vestido, body = formas.corpo_vestido(P)
     v, t = malhas.malha(vestido)
     ev, et = malhas.malha(formas.olhos(P), filtro=lambda x, y, z: vestido(x, y, z) + 0.0005)
-    np.savez(cam, v=v, t=t, ev=ev, et=et)
+    maos = {}
+    for lado in ("E", "D"):
+        w = np.array(formas.juntas(P)["pulso" + lado])
+        sx = 1.0 if lado == "E" else -1.0
+        xa, xb = sorted((w[0] - sx * 0.08, w[0] + sx * 0.24))
+        caixa = ((xa, -0.11, w[2] - 0.06), (xb, 0.08, w[2] + 0.05))
+        maos["m%sv" % lado], maos["m%st" % lado] = malhas.malha(formas.mao(P, lado), caixa=caixa, passo=0.0012)
+    np.savez(cam, v=v, t=t, ev=ev, et=et, **maos)
     return cam
 
 
@@ -382,35 +509,49 @@ def construir(P):
 
     corpo = objeto_malha(nome + "_malha", dados["v"] * s, dados["t"], col)
     olhos = objeto_malha(nome + "_olhos", dados["ev"] * s, dados["et"], col)
+    maos = [objeto_malha(nome + "_mao" + l, dados["m%sv" % l] * s, dados["m%st" % l], col) for l in "ED"]
     retopologia(corpo, QUADS_CORPO, escala=s, rosto=(
         lambda c: c.z > 1.55 * s,
         lambda c: c.z > 1.60 * s and c.z < 1.73 * s and c.y < -0.06 * s,
+        lambda c: c.z < 0.13 * s,   # pés
     ))
     cortar_bordas_roupa(corpo, P, s)
     decimar(olhos, 120)
+    for m in maos:
+        decimar(m, TRIS_MAO)
 
     cores = CORES[nome]
     m_pele = material("Pele", cores["pele"], 0.6)
     m_roupa = material("Roupa", cores["roupa"], 0.9)
     m_olhos = material("Olhos", (0.05, 0.04, 0.035), 0.3)
     for m in (m_pele, m_roupa, m_olhos):
-        corpo.data.materials.append(m)
-        olhos.data.materials.append(m)
+        for ob in [corpo, olhos] + maos:
+            ob.data.materials.append(m)
     classificar_roupa(corpo, formas.regiao_roupa(P), s)
     relevo_roupa(corpo)
     olhos.data.polygons.foreach_set("material_index", np.full(len(olhos.data.polygons), 2, np.int32))
 
-    n_corpo = len(corpo.data.vertices)
+    # marca de onde veio cada vértice antes de juntar tudo
+    for ob, codigo in ((corpo, 0), (maos[0], 1), (maos[1], 2), (olhos, 3)):
+        at = ob.data.attributes.new("parte", "INT", "POINT")
+        at.data.foreach_set("value", np.full(len(ob.data.vertices), codigo, np.int32))
     ativar(corpo)
-    olhos.select_set(True)
+    for ob in [olhos] + maos:
+        ob.select_set(True)
     bpy.ops.object.join()
-    olhos_idx = np.arange(n_corpo, len(corpo.data.vertices))
+    soldar_maos(corpo, J_mao(P, s))
+    partes = np.zeros(len(corpo.data.vertices), np.int32)
+    corpo.data.attributes["parte"].data.foreach_get("value", partes)
+    corpo.data.attributes.remove(corpo.data.attributes["parte"])
+    olhos_idx = np.nonzero(partes == 3)[0]
     for p in corpo.data.polygons:
         p.use_smooth = True
 
     J = {k: tuple(c * s for c in v) for k, v in formas.juntas(P).items()}
-    arm = criar_esqueleto(nome, J, col)
-    calcular_pesos(corpo, J, s, olhos_idx)
+    dedos = ossos_dedos(P, s)
+    arm = criar_esqueleto(nome, J, col, dedos)
+    calcular_pesos(corpo, J, s, olhos_idx, partes, dedos)
+    normais_ponderadas(corpo)
     corpo.parent = arm
     mod = corpo.modifiers.new("Armature", "ARMATURE")
     mod.object = arm

@@ -3,15 +3,29 @@
 Coordenadas em metros, eixo Z para cima, personagem olhando para -Y
 (frente padrão do Blender), lado esquerdo do personagem em +X.
 Tudo é desenhado na escala do homem (1,80 m); a mulher é reduzida no final.
+
+Estilo: semi-realista (proporções reais, musculatura marcada de leve).
 """
+import math
+
 import numpy as np
 
 
 # --------------------------------------------------------------------------
-# Primitivas
+# Primitivas (cada uma sabe sua caixa envolvente, para pular blocos vazios)
 # --------------------------------------------------------------------------
 def _len(x, y, z):
     return np.sqrt(x * x + y * y + z * z)
+
+
+class Prim:
+    def __init__(self, fn, lo, hi):
+        self.fn = fn
+        self.lo = np.array(lo, dtype=np.float32)
+        self.hi = np.array(hi, dtype=np.float32)
+
+    def __call__(self, x, y, z):
+        return self.fn(x, y, z)
 
 
 def ellipsoid(c, r):
@@ -23,7 +37,7 @@ def ellipsoid(c, r):
         k0 = _len(px / rx, py / ry, pz / rz)
         k1 = _len(px / (rx * rx), py / (ry * ry), pz / (rz * rz))
         return k0 * (k0 - 1.0) / np.maximum(k1, 1e-6)
-    return f
+    return Prim(f, np.subtract(c, r), np.add(c, r))
 
 
 def cone(a, b, ra, rb):
@@ -38,11 +52,8 @@ def cone(a, b, ra, rb):
         t = np.clip((px * ab[0] + py * ab[1] + pz * ab[2]) / L2, 0.0, 1.0)
         dx, dy, dz = px - ab[0] * t, py - ab[1] * t, pz - ab[2] * t
         return _len(dx, dy, dz) - (ra + (rb - ra) * t)
-    return f
-
-
-def smax(a, b, k):
-    return -smin(-a, -b, k)
+    r = max(ra, rb)
+    return Prim(f, np.minimum(a, b) - r, np.maximum(a, b) + r)
 
 
 def smin(a, b, k):
@@ -50,96 +61,243 @@ def smin(a, b, k):
     return b + (a - b) * h - k * h * (1.0 - h)
 
 
+def smax(a, b, k):
+    return -smin(-a, -b, k)
+
+
+class Campo:
+    """União suave de primitivas, com entalhes opcionais (subtrações suaves)."""
+
+    def __init__(self, partes, entalhes=(), sola=True):
+        self.partes = partes          # [(Prim, k)]
+        self.entalhes = entalhes      # [(Prim, k)]
+        self.sola = sola
+
+    def _eval(self, x, y, z, partes, entalhes):
+        d = None
+        for p, k in partes:
+            v = p(x, y, z)
+            if d is None:
+                d = v
+            elif k > 0:
+                d = smin(d, v, k)
+            else:
+                d = np.minimum(d, v)
+        if d is None:
+            return None
+        for p, k in entalhes:
+            d = smax(d, -p(x, y, z), k)
+        if self.sola:
+            d = np.maximum(d, 0.004 - z)
+        return d
+
+    def __call__(self, x, y, z):
+        return self._eval(x, y, z, self.partes, self.entalhes)
+
+    def bloco(self, x, y, z, lo, hi, margem=0.08):
+        """Avalia só as primitivas perto do bloco [lo, hi]."""
+        def perto(p):
+            return np.all(p.lo - margem <= hi) and np.all(p.hi + margem >= lo)
+        partes = [(p, k) for p, k in self.partes if perto(p)]
+        if not partes:
+            return None
+        entalhes = [(p, k) for p, k in self.entalhes if perto(p)]
+        return self._eval(x, y, z, partes, entalhes)
+
+
 # --------------------------------------------------------------------------
 # Parâmetros por tipo de corpo
 # --------------------------------------------------------------------------
 HOMEM = dict(
     nome="humano_masculino", escala=1.0, feminino=False,
-    ombro_x=0.200, braco_z=1.420, quadril_x=0.095,
-    pelve=(0.160, 0.105, 0.115), cintura=(0.140, 0.098, 0.120),
-    peito=(0.180, 0.112, 0.150), pescoco_r=0.056,
-    braco_r=(0.056, 0.044), antebraco_r=(0.046, 0.032),
-    coxa_r=(0.088, 0.056), canela_r=(0.052, 0.034),
+    ombro_x=0.188, braco_z=1.445, quadril_x=0.092,
+    braco_len=0.300, antebraco_len=0.262, mao=1.0, musculo=1.0,
+    caixa=(0.146, 0.104, 0.150), cintura=(0.128, 0.085, 0.120), pelve=(0.145, 0.100, 0.110),
+    pescoco_r=0.056,
+    braco_r=(0.047, 0.038), antebraco_r=(0.041, 0.027),
+    coxa_r=(0.080, 0.050), canela_r=(0.046, 0.030),
 )
 
 MULHER = dict(
     nome="humano_feminino", escala=0.935, feminino=True,
-    ombro_x=0.178, braco_z=1.410, quadril_x=0.100,
-    pelve=(0.166, 0.110, 0.116), cintura=(0.130, 0.090, 0.115),
-    peito=(0.158, 0.100, 0.140), pescoco_r=0.046,
-    braco_r=(0.047, 0.037), antebraco_r=(0.039, 0.028),
-    coxa_r=(0.092, 0.054), canela_r=(0.048, 0.031),
+    ombro_x=0.172, braco_z=1.440, quadril_x=0.098,
+    braco_len=0.290, antebraco_len=0.250, mao=0.93, musculo=0.55,
+    caixa=(0.134, 0.096, 0.145), cintura=(0.118, 0.080, 0.115), pelve=(0.155, 0.104, 0.114),
+    pescoco_r=0.046,
+    braco_r=(0.041, 0.033), antebraco_r=(0.035, 0.024),
+    coxa_r=(0.090, 0.050), canela_r=(0.044, 0.028),
 )
 
 
 def juntas(P):
     """Posições das articulações (usadas pela forma e pelo esqueleto)."""
     sx, az, hx = P["ombro_x"], P["braco_z"], P["quadril_x"]
+    bl, al = P["braco_len"], P["antebraco_len"]
     J = {
         "quadril": (0.0, 0.0, 0.95),
         "coluna": (0.0, 0.0, 1.06),
         "peito": (0.0, 0.0, 1.19),
-        "peito_sup": (0.0, 0.0, 1.31),
-        "pescoco": (0.0, 0.005, 1.45),
-        "cabeca": (0.0, 0.0, 1.565),
+        "peito_sup": (0.0, 0.0, 1.32),
+        "pescoco": (0.0, 0.010, 1.465),
+        "cabeca": (0.0, 0.0, 1.570),
         "topo": (0.0, 0.0, 1.785),
     }
     for lado, s in (("E", 1.0), ("D", -1.0)):
-        J["clavicula" + lado] = (s * 0.030, 0.0, az - 0.03)
+        J["clavicula" + lado] = (s * 0.025, -0.005, az - 0.020)
         J["ombro" + lado] = (s * sx, 0.0, az)
-        J["cotovelo" + lado] = (s * (sx + 0.270), 0.006, az)
-        J["pulso" + lado] = (s * (sx + 0.515), 0.0, az)
-        J["mao_fim" + lado] = (s * (sx + 0.680), 0.0, az - 0.005)
+        J["cotovelo" + lado] = (s * (sx + bl), 0.008, az - 0.002)
+        J["pulso" + lado] = (s * (sx + bl + al), 0.0, az - 0.004)
+        J["mao_fim" + lado] = (s * (sx + bl + al + 0.090 * P["mao"]), 0.0, az - 0.006)
         J["coxa" + lado] = (s * hx, 0.0, 0.925)
-        J["joelho" + lado] = (s * (hx + 0.010), -0.008, 0.505)
-        J["tornozelo" + lado] = (s * (hx + 0.015), 0.012, 0.090)
-        J["pe" + lado] = (s * (hx + 0.020), -0.085, 0.030)
-        J["dedos" + lado] = (s * (hx + 0.022), -0.165, 0.025)
+        J["joelho" + lado] = (s * (hx + 0.008), -0.010, 0.500)
+        J["tornozelo" + lado] = (s * (hx + 0.014), 0.018, 0.088)
+        J["pe" + lado] = (s * (hx + 0.020), -0.118, 0.025)
+        J["dedos" + lado] = (s * (hx + 0.024), -0.195, 0.020)
     return J
 
 
+# --------------------------------------------------------------------------
+# Mãos: palma para baixo, polegar para a frente (-Y), dedos ao longo de X
+# --------------------------------------------------------------------------
+DEDOS = ("Thumb", "Index", "Middle", "Ring", "Little")
+
+
+def dedos(P, lado):
+    """Cadeias de pontos de cada dedo (4 pontos = 3 ossos) e raios, já na escala da mão."""
+    s = 1.0 if lado == "E" else -1.0
+    w = np.array(juntas(P)["pulso" + lado])
+    m = P["mao"]
+
+    def pt(dx, dy, dz):
+        return (float(w[0] + s * dx * m), float(w[1] + dy * m), float(w[2] + dz * m))
+
+    cadeias = {}
+    # polegar: metacarpo sai da base da palma, aponta para a frente e para fora
+    cadeias["Thumb"] = ([pt(0.018, -0.022, -0.010), pt(0.048, -0.050, -0.016),
+                         pt(0.073, -0.066, -0.019), pt(0.096, -0.076, -0.020)],
+                        tuple(r * m for r in (0.0150, 0.0118, 0.0105, 0.0090)))
+    # (y na base, comprimentos das 3 falanges, abertura em graus, raio)
+    tabela = {
+        "Index": (-0.027, (0.042, 0.025, 0.021), -6.0, 0.0098),
+        "Middle": (-0.0085, (0.046, 0.029, 0.023), -1.0, 0.0100),
+        "Ring": (0.0095, (0.043, 0.027, 0.022), 4.0, 0.0094),
+        "Little": (0.0265, (0.034, 0.021, 0.019), 9.0, 0.0084),
+    }
+    base_x = {"Index": 0.094, "Middle": 0.097, "Ring": 0.093, "Little": 0.084}
+    for nome, (dy, comp, ang, r) in tabela.items():
+        a = math.radians(ang)
+        px, py, pz = base_x[nome], dy, -0.004
+        pts = [pt(px, py, pz)]
+        queda = 0.0
+        for c in comp:
+            queda += 0.08  # dedos levemente curvados, como numa mão relaxada
+            px += c * math.cos(a) * math.cos(queda)
+            py += c * math.sin(a)
+            pz -= c * math.sin(queda)
+            pts.append(pt(px, py, pz))
+        cadeias[nome] = (pts, tuple(v * m for v in (r, r * 0.92, r * 0.85, r * 0.78)))
+    return cadeias
+
+
+def mao(P, lado):
+    """Campo da mão. Inclui um trecho do antebraço que entra na malha do corpo,
+    para a junção no pulso não deixar fresta."""
+    s = 1.0 if lado == "E" else -1.0
+    J = juntas(P)
+    w = np.array(J["pulso" + lado])
+    cot = np.array(J["cotovelo" + lado])
+    m = P["mao"]
+    az = w[2]
+    ar = P["antebraco_r"]
+    def no_antebraco(t):
+        return cot + (w - cot) * t, ar[0] + (ar[1] - ar[0]) * t
+    p0, r0 = no_antebraco(0.85)
+
+    def E(dx, dy, dz, r):
+        return ellipsoid((w[0] + s * dx * m, dy * m, az + dz * m), tuple(v * m for v in r))
+
+    palma = Campo([
+        # trecho do antebraço com o mesmo raio do corpo: a malha da mão é cortada
+        # aqui e soldada ao antebraço
+        (cone(tuple(p0), tuple(w), r0, ar[1]), 0.0),
+        (E(0.010, 0.0, -0.002, (0.026, 0.032, 0.020)), 0.012),
+        (E(0.052, -0.001, -0.004, (0.050, 0.044, 0.0165)), 0.012),
+        (E(0.036, -0.030, -0.010, (0.030, 0.020, 0.015)), 0.012),   # eminência tenar
+        (E(0.070, 0.030, -0.004, (0.030, 0.014, 0.013)), 0.010),    # borda do mindinho
+        (cone((w[0] + s * 0.088 * m, -0.028 * m, az - 0.003 * m),   # nós dos dedos
+              (w[0] + s * 0.080 * m, 0.027 * m, az - 0.003 * m), 0.0120 * m, 0.0100 * m), 0.010),
+    ], sola=False)
+    falanges = []
+    for pts, raios in dedos(P, lado).values():
+        for i in range(3):
+            falanges.append((cone(pts[i], pts[i + 1], raios[i], raios[i + 1]), 0.0))
+    dedos_c = Campo(falanges, sola=False)
+
+    def f(x, y, z):
+        return smin(palma(x, y, z), dedos_c(x, y, z), 0.005 * m)
+    return f
+
+
+# --------------------------------------------------------------------------
+# Corpo
+# --------------------------------------------------------------------------
 def corpo(P):
+    """Corpo sem as mãos (elas são malhas à parte; o antebraço termina no pulso)."""
     J = juntas(P)
     fem = P["feminino"]
-    parts = []  # (funcao, k de suavizacao)
-
-    # Tronco
-    parts += [
-        (ellipsoid((0, 0.004, 0.975), P["pelve"]), 0.0),
-        (ellipsoid((0, -0.002, 1.115), P["cintura"]), 0.07),
-        (ellipsoid((0, 0.004, 1.285), P["peito"]), 0.07),
-    ]
-    if fem:
-        parts += [
-            (ellipsoid((0.068, -0.058, 1.265), (0.064, 0.058, 0.062)), 0.03),
-            (ellipsoid((-0.068, -0.058, 1.265), (0.064, 0.058, 0.062)), 0.03),
-            (ellipsoid((0.078, 0.062, 0.915), (0.098, 0.078, 0.098)), 0.05),
-            (ellipsoid((-0.078, 0.062, 0.915), (0.098, 0.078, 0.098)), 0.05),
-        ]
-    else:
-        parts += [
-            (ellipsoid((0.078, -0.050, 1.320), (0.085, 0.060, 0.065)), 0.04),
-            (ellipsoid((-0.078, -0.050, 1.320), (0.085, 0.060, 0.065)), 0.04),
-            (ellipsoid((0.072, 0.058, 0.925), (0.088, 0.066, 0.088)), 0.05),
-            (ellipsoid((-0.072, 0.058, 0.925), (0.088, 0.066, 0.088)), 0.05),
-            # Volume na frente da pelve (a roupa de baixo cobre)
-            (ellipsoid((0.0, -0.080, 0.890), (0.034, 0.026, 0.042)), 0.035),
-        ]
-    # Ombros / trapézio
+    mu = P["musculo"]
     sx, az = P["ombro_x"], P["braco_z"]
-    parts += [
-        (cone((-sx + 0.03, 0.012, az + 0.005), (sx - 0.03, 0.012, az + 0.005), 0.058, 0.058), 0.06),
-        (cone((0, 0.02, 1.36), (0, 0.025, 1.47), 0.075 if not fem else 0.06, 0.05), 0.05),
+    partes = []
+
+    def M(r):
+        """Escala a saliência de um músculo (mulher: definição mais suave)."""
+        return tuple(v * (0.75 + 0.25 * mu) for v in r)
+
+    # ---- tronco
+    gl = (0.086, 0.068, 0.090) if not fem else (0.094, 0.076, 0.096)
+    il = (0.045, 0.065, 0.050) if not fem else (0.055, 0.074, 0.060)
+    partes += [
+        (ellipsoid((0, 0.006, 0.972), P["pelve"]), 0.0),
+        (ellipsoid((0, -0.004, 1.105), P["cintura"]), 0.07),
+        (ellipsoid((0, 0.008, 1.290), P["caixa"]), 0.07),
+        # cintura escapular: liga o alto do peito aos ombros
+        (ellipsoid((0, 0.012, 1.385), (sx + 0.005, 0.092 if not fem else 0.085, 0.072)), 0.05),
+        (ellipsoid((0, -0.046, 1.130), M((0.072, 0.034, 0.110))), 0.04),   # abdômen
     ]
-    # Pescoço e cabeça
+    for s in (1.0, -1.0):
+        partes += [
+            (ellipsoid((s * 0.088, 0.004, 1.050), M((0.045, 0.065, 0.075))), 0.035),  # oblíquos
+            (ellipsoid((s * 0.105, 0.040, 1.235), M((0.062, 0.060, 0.115))), 0.05),  # dorsais
+            (ellipsoid((s * 0.080, 0.075, 1.350), M((0.072, 0.035, 0.075))), 0.04),  # escápulas
+            (ellipsoid((s * 0.070, 0.058, 0.915), gl), 0.05),                         # glúteos
+            (ellipsoid((s * 0.108, 0.000, 0.975), il), 0.045),                        # quadril
+        ]
+        if fem:
+            partes.append((ellipsoid((s * 0.066, -0.060, 1.275), (0.064, 0.058, 0.060)), 0.03))
+        else:
+            partes.append((ellipsoid((s * 0.066, -0.058, 1.322), (0.080, 0.046, 0.060)), 0.035))  # peitorais
+    if not fem:
+        # volume na frente da pelve (coberto pela roupa de baixo)
+        partes.append((ellipsoid((0.0, -0.080, 0.890), (0.034, 0.026, 0.042)), 0.035))
+
+    # ---- pescoço, trapézio e clavículas
     pr = P["pescoco_r"]
-    parts += [
-        (cone(J["pescoco"], (0, 0.0, 1.575), pr, pr * 0.92), 0.04),
+    partes += [
+        (cone((0, 0.012, 1.40), J["pescoco"], pr * 1.15, pr), 0.04),
+        (cone(J["pescoco"], (0, 0.0, 1.585), pr, pr * 0.92), 0.03),
+    ]
+    for s in (1.0, -1.0):
+        partes += [
+            (cone((s * 0.025, 0.030, 1.505), (s * (sx - 0.010), 0.020, az + 0.018),
+                  0.040 * (0.8 + 0.2 * mu), 0.032), 0.06),
+            (cone((s * 0.025, -0.058, 1.432), (s * (sx - 0.020), -0.030, az + 0.008), 0.009, 0.008), 0.030),
+        ]
+
+    # ---- cabeça
+    partes += [
         (ellipsoid((0, -0.005, 1.672), (0.081, 0.100, 0.112)), 0.04),
-        (ellipsoid((0, -0.042, 1.600), (0.068 if not fem else 0.060, 0.066, 0.058)), 0.035),
-        # crânio (arredonda a nuca e o topo)
         (ellipsoid((0, 0.018, 1.700), (0.080, 0.088, 0.088)), 0.03),
-        # sobrancelha, nariz, orelhas
+        (ellipsoid((0, -0.042, 1.600), (0.068 if not fem else 0.060, 0.066, 0.058)), 0.035),
         (ellipsoid((0, -0.083, 1.702), (0.060, 0.022, 0.014)), 0.025),
         (ellipsoid((0, -0.106, 1.652), (0.014 if fem else 0.016, 0.017, 0.024 if fem else 0.026)), 0.015),
         (ellipsoid((0.081, 0.004, 1.665), (0.012, 0.024, 0.033)), 0.012),
@@ -147,48 +305,55 @@ def corpo(P):
     ]
 
     for lado, s in (("E", 1.0), ("D", -1.0)):
-        ombro, cot, pul = J["ombro" + lado], J["cotovelo" + lado], J["pulso" + lado]
+        ombro, cot, pul = (np.array(J[k + lado]) for k in ("ombro", "cotovelo", "pulso"))
         br, ar = P["braco_r"], P["antebraco_r"]
-        parts += [
-            # deltoide
-            (ellipsoid((ombro[0] + s * 0.005, 0.0, az + 0.005), (0.075, br[0] * 1.2, br[0] * 1.25)), 0.04),
-            (cone(ombro, cot, br[0], br[1]), 0.04),
-            (cone(cot, pul, ar[0], ar[1]), 0.03),
-            # massa do antebraço
-            (ellipsoid((cot[0] + s * 0.07, 0.0, az + 0.004), (0.075, ar[0] * 1.1, ar[0] * 1.1)), 0.03),
-        ]
-        # Mão (palma para baixo, polegar para a frente)
-        hx = pul[0]
-        parts += [
-            (ellipsoid((hx + s * 0.050, 0.0, az - 0.004), (0.055, 0.042, 0.017)), 0.02),
-            (ellipsoid((hx + s * 0.118, 0.0, az - 0.008), (0.048, 0.039, 0.0125)), 0.015),
-            (cone((hx + s * 0.025, -0.030, az - 0.010), (hx + s * 0.075, -0.068, az - 0.016), 0.014, 0.011), 0.012),
-        ]
-        # Perna
-        coxa, joe, tor = J["coxa" + lado], J["joelho" + lado], J["tornozelo" + lado]
-        cr, kr = P["coxa_r"], P["canela_r"]
-        parts += [
-            (cone(coxa, joe, cr[0], cr[1]), 0.05),
-            (ellipsoid((coxa[0] + s * 0.012, -0.01, 0.80), (cr[0] * 0.95, cr[0] * 0.95, 0.16)), 0.05),
-            (cone(joe, tor, kr[0], kr[1]), 0.03),
-            (ellipsoid((joe[0], 0.020, 0.37), (kr[0] * 0.95, kr[0] * 1.05, 0.11)), 0.04),
-            # pé
-            (ellipsoid((tor[0] + s * 0.004, -0.060, 0.040), (0.043, 0.115, 0.040)), 0.03),
-            (ellipsoid((tor[0], 0.028, 0.045), (0.036, 0.040, 0.045)), 0.03),
+        # ---- braço
+        partes += [
+            (ellipsoid((ombro[0] + s * 0.030, 0.002, az + 0.004), M((0.082, 0.052, 0.054))), 0.05),  # deltoide
+            (cone(tuple(ombro), tuple(cot), br[0], br[1]), 0.04),
+            (ellipsoid((ombro[0] + s * 0.16, -0.016, az + 0.004), M((0.085, 0.036, 0.038))), 0.03),  # bíceps
+            (ellipsoid((ombro[0] + s * 0.13, 0.018, az + 0.002), M((0.100, 0.036, 0.036))), 0.03),   # tríceps
+            (ellipsoid((cot[0], 0.022, az - 0.002), (0.024, 0.020, 0.022)), 0.02),                   # cotovelo
+            (cone(tuple(cot), tuple(pul), ar[0], ar[1]), 0.03),
+            (ellipsoid((cot[0] + s * 0.075, -0.004, az + 0.004), M((0.085, ar[0] * 1.06, ar[0] * 1.02))), 0.03),
         ]
 
-    def f(x, y, z):
-        d = None
-        for fn, k in parts:
-            v = fn(x, y, z)
-            d = v if d is None else smin(d, v, k) if k > 0 else np.minimum(d, v)
-        # órbitas dos olhos
-        for ox in (0.033, -0.033):
-            o = ellipsoid((ox, -0.108, 1.677), (0.021, 0.014, 0.013))(x, y, z)
-            d = smax(d, -o, 0.008)
-        # sola reta
-        return np.maximum(d, 0.004 - z)
-    return f
+        # ---- perna
+        coxa, joe, tor = (np.array(J[k + lado]) for k in ("coxa", "joelho", "tornozelo"))
+        cr, kr = P["coxa_r"], P["canela_r"]
+        partes += [
+            (cone(tuple(coxa), tuple(joe), cr[0], cr[1]), 0.05),
+            (ellipsoid((coxa[0] + s * 0.012, -0.022, 0.715), M((0.064, 0.060, 0.170))), 0.05),  # quadríceps
+            (ellipsoid((coxa[0] + s * 0.002, 0.030, 0.720), M((0.060, 0.055, 0.155))), 0.05),  # posteriores
+            (ellipsoid((coxa[0] - s * 0.032, 0.000, 0.790), (0.050, 0.052, 0.105)), 0.05),     # adutores
+            (ellipsoid((joe[0], -0.044, 0.505), (0.026, 0.016, 0.030)), 0.02),                 # patela
+            (cone(tuple(joe), tuple(tor), kr[0], kr[1]), 0.03),
+            (ellipsoid((joe[0] - s * 0.010, 0.026, 0.375), M((0.036, 0.044, 0.095))), 0.04),   # panturrilha
+            (ellipsoid((joe[0] + s * 0.016, 0.022, 0.360), M((0.034, 0.040, 0.085))), 0.04),
+            (ellipsoid((tor[0] - s * 0.024, 0.014, 0.090), (0.012, 0.016, 0.016)), 0.012),     # maléolos
+            (ellipsoid((tor[0] + s * 0.026, 0.020, 0.080), (0.012, 0.016, 0.016)), 0.012),
+        ]
+        # ---- pé: calcanhar, peito do pé, metatarso, dedos e dedão
+        fx = P["quadril_x"] + 0.016
+        partes += [
+            (ellipsoid((s * fx, 0.042, 0.040), (0.030, 0.038, 0.040)), 0.02),
+            (ellipsoid((s * fx, -0.020, 0.055), (0.035, 0.062, 0.040)), 0.025),
+            (ellipsoid((s * (fx + 0.004), -0.085, 0.034), (0.043, 0.052, 0.029)), 0.025),
+            (ellipsoid((s * (fx + 0.006), -0.124, 0.021), (0.046, 0.032, 0.021)), 0.020),
+            (ellipsoid((s * (fx + 0.010), -0.160, 0.0145), (0.039, 0.034, 0.0140)), 0.018),
+            (ellipsoid((s * (fx - 0.021), -0.176, 0.016), (0.0145, 0.030, 0.0155)), 0.016),
+        ]
+        # o antebraço termina no pulso; a mão é uma malha à parte que encaixa aqui
+        partes.append((ellipsoid(tuple(pul), (0.020, ar[1] * 0.95, ar[1] * 0.85)), 0.01))
+
+    entalhes = [
+        (ellipsoid((0.033, -0.108, 1.677), (0.021, 0.014, 0.013)), 0.008),   # órbitas
+        (ellipsoid((-0.033, -0.108, 1.677), (0.021, 0.014, 0.013)), 0.008),
+    ]
+    for s in (1.0, -1.0):
+        # arco por dentro do pé
+        entalhes.append((ellipsoid((s * (P["quadril_x"] - 0.012), -0.050, 0.004), (0.018, 0.050, 0.016)), 0.012))
+    return Campo(partes, entalhes)
 
 
 def olhos(P):
@@ -197,6 +362,9 @@ def olhos(P):
     return lambda x, y, z: np.minimum(a(x, y, z), b(x, y, z))
 
 
+# --------------------------------------------------------------------------
+# Roupa de baixo
+# --------------------------------------------------------------------------
 def regiao_roupa(P):
     """SDF negativo dentro da região coberta pela roupa de baixo."""
     if not P["feminino"]:
@@ -204,16 +372,14 @@ def regiao_roupa(P):
         return lambda x, y, z: np.maximum(z - 1.035, 0.80 - z)
 
     def calcinha(x, y, z):
-        s = np.where(x >= 0, 1.0, -1.0)
-        # linha da perna sobe da virilha (x 0,03 / z 0,86) até o quadril (x 0,18 / z 0,95)
+        # linha da perna sobe da virilha (x 0,03 / z 0,865) até o quadril
         nx, nz = -0.09, 0.15
         L = np.hypot(nx, nz)
         dist = ((np.abs(x) - 0.03) * nx + (z - 0.865) * nz) / L
-        frente = np.maximum(z - 0.985, -dist)
-        return frente
+        return np.maximum(z - 0.985, -dist)
 
     def top(x, y, z):
-        return np.maximum(np.maximum(z - 1.345, 1.165 - z), np.abs(x) - 0.25)
+        return np.maximum(np.maximum(z - 1.335, 1.165 - z), np.abs(x) - 0.20)
 
     return lambda x, y, z: np.minimum(calcinha(x, y, z), top(x, y, z))
 
@@ -221,16 +387,28 @@ def regiao_roupa(P):
 ESPESSURA_ROUPA = 0.004
 
 
-def corpo_vestido(P):
-    """Corpo com a roupa de baixo fundida na superfície (um degrau de tecido)."""
-    body = corpo(P)
-    reg = regiao_roupa(P)
+class _Vestido:
+    def __init__(self, body, reg):
+        self.body = body
+        self.reg = reg
 
-    def f(x, y, z):
+    def _f(self, b, x, y, z):
         # rampa de ~5 mm na borda do tecido, para a bainha não virar um degrau duro
-        w = np.clip(-reg(x, y, z) / 0.005, 0.0, 1.0)
-        return body(x, y, z) - ESPESSURA_ROUPA * w * w * (3 - 2 * w)
-    return f, body
+        w = np.clip(-self.reg(x, y, z) / 0.005, 0.0, 1.0)
+        return b - ESPESSURA_ROUPA * w * w * (3 - 2 * w)
+
+    def __call__(self, x, y, z):
+        return self._f(self.body(x, y, z), x, y, z)
+
+    def bloco(self, x, y, z, lo, hi):
+        b = self.body.bloco(x, y, z, lo, hi)
+        return None if b is None else self._f(b, x, y, z)
+
+
+def corpo_vestido(P):
+    """Corpo (sem as mãos) com a roupa de baixo fundida na superfície."""
+    body = corpo(P)
+    return _Vestido(body, regiao_roupa(P)), body
 
 
 def cortes_roupa(P):
@@ -244,8 +422,6 @@ def cortes_roupa(P):
         cortes.append((
             (s * 0.03, 0, 0.865), (s * nx / L, 0, nz / L),
             (lambda s: lambda c: s * c.x > -0.005 and 0.70 < c.z < 1.02)(s)))
-    for zc in (1.165, 1.345):
-        cortes.append(((0, 0, zc), (0, 0, 1), lambda c: abs(c.x) < 0.27 and 1.08 < c.z < 1.40))
-    cortes.append(((0.25, 0, 1.25), (1, 0, 0), lambda c: 0.18 < c.x < 0.32 and 1.12 < c.z < 1.38))
-    cortes.append(((-0.25, 0, 1.25), (1, 0, 0), lambda c: -0.32 < c.x < -0.18 and 1.12 < c.z < 1.38))
+    for zc in (1.165, 1.335):
+        cortes.append(((0, 0, zc), (0, 0, 1), lambda c: abs(c.x) < 0.30 and 1.08 < c.z < 1.40))
     return cortes

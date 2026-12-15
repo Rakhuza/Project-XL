@@ -90,10 +90,11 @@ Edite a lista `"regras"` da classe em `scripts/game_data.gd`. As regras são lid
 
 | Arquivo | Altura | Triângulos |
 | --- | --- | --- |
-| `humano_masculino.glb` | 1,79 m | ~7,8 mil |
-| `humano_feminino.glb` | 1,67 m | ~8,4 mil |
+| `humano_masculino.glb` | 1,79 m | ~13,5 mil |
+| `humano_feminino.glb` | 1,67 m | ~13,1 mil |
 
-- Pose T, olhando para +Z (frente padrão do glTF). Os ossos usam os nomes do perfil humanoide do Godot (`Hips`, `Spine`, `LeftUpperArm`…), então o retarget de animações reconhece o esqueleto sozinho.
+- Estilo semi-realista: proporções reais (envergadura ≈ altura) e musculatura leve (peitoral, dorsais, deltoides, quadríceps, panturrilhas), mais suave na mulher.
+- Pose T, olhando para +Z (frente padrão do glTF). O esqueleto tem 53 ossos com os nomes do perfil humanoide do Godot (`Hips`, `Spine`, `LeftUpperArm`, `LeftIndexProximal`…), incluindo 3 ossos por dedo. O retarget de animações reconhece tudo sozinho; só olhos e mandíbula ficam de fora.
 - Uma malha com três superfícies: `Pele`, `Roupa` e `Olhos`. Para variar tom de pele ou cor da roupa, troque o material da superfície (`set_surface_override_material`).
 - Têm UV automático, prontos para receber textura.
 
@@ -102,6 +103,8 @@ Os modelos são gerados por script em `tools/humanos/` (precisa de `pip install 
 ```
 python tools/humanos/gerar_humanos.py --refazer   # gera os .glb
 python tools/humanos/previa.py previa.png         # render de conferência
+python tools/humanos/previa.py orto.png --orto    # frente e lado, câmera ortográfica
+python tools/humanos/previa.py maos.png --maos    # testa os ossos dos dedos (punho fechado)
 ```
 
 Proporções e formas ficam em `tools/humanos/formas.py`.
