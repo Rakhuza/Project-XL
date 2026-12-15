@@ -3,6 +3,8 @@ extends Node
 
 signal changed
 
+const GameData := preload("res://scripts/game_data.gd")
+
 ## Posições dos seguidores em relação ao líder (frente do líder = -Z).
 const FORMATIONS := [
 	{"nome": "Cunha", "slots": [Vector3(-1.8, 0, 1.8), Vector3(1.8, 0, 1.8), Vector3(0, 0, 3.6)]},
@@ -15,6 +17,8 @@ var heroes: Array = []
 var leader_index := 0
 var formation_index := 0
 var gold := 0
+## Itens soltos do grupo (ids de scripts/itens.gd).
+var bolsa: Array = GameData.BOLSA_INICIAL.duplicate()
 
 
 func add_hero(h) -> void:

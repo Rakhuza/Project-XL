@@ -253,6 +253,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_tree().paused = not get_tree().paused
 			KEY_F:
 				party.cycle_formation()
+			KEY_I:
+				hud.toggle_equipment()
 			KEY_1, KEY_F1:
 				party.set_leader(0)
 			KEY_2, KEY_F2:

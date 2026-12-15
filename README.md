@@ -85,6 +85,31 @@ Edite a lista `"regras"` da classe em `scripts/game_data.gd`. As regras são lid
 - [ ] Trocar cápsulas por modelos low-poly (KayKit, Quaternius etc.)
 - [ ] Salvar e carregar
 
+## Equipamento
+
+Cada herói tem 8 slots (mão direita, mão esquerda, cabeça, ombros, peito, mãos, pernas, pés). Os itens dão bônus de dano e defesa (dano recebido × 60 / (60 + defesa)); armas só servem para as classes certas. Aperte **I** para abrir a janela de equipamento do líder: clicar num slot guarda o item na bolsa do grupo, clicar num item da bolsa equipa. Troque o líder (1-4) para equipar outro herói.
+
+Itens desta leva:
+
+| Grupo | Itens |
+| --- | --- |
+| Armas | espada longa, escudo redondo, arco longo, cajado de fogo, cajado da natureza |
+| Couro | gibão (com cinto), calça, botas, luvas |
+| Placas | peitoral (com saia de pano), ombreiras, elmo, grevas, botas, manoplas |
+| Mago | túnica (vermelha ou verde), capuz |
+
+Dados dos itens em `scripts/itens.gd`; equipamento inicial e bolsa em `scripts/game_data.gd`.
+
+Os modelos ficam em `assets/modelos/itens/`. Armaduras e roupas têm uma versão por corpo (`<id>_masculino.glb`, `<id>_feminino.glb`) e trazem o mesmo esqueleto dos humanos, então a malha vai direto para o esqueleto do personagem e dobra junto. Armas são rígidas e ficam presas ao osso da mão (o escudo, ao antebraço). São gerados por script:
+
+```
+python tools/humanos/gerar_itens.py [--so id1,id2]          # gera os .glb
+python tools/humanos/previa_itens.py armas.png --armas
+python tools/humanos/previa_itens.py kit.png --kit masculino peitoral_placas,elmo --vistas --pose
+```
+
+As formas ficam em `tools/humanos/itens.py`.
+
 ## Modelos
 
 `assets/modelos/humanos/` tem os humanos base, sem equipamento, só com roupa de baixo:

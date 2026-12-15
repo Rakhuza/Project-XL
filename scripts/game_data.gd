@@ -11,11 +11,14 @@ extends RefCounted
 ##
 ## Visual dos heróis: "modelo" ("masculino"/"feminino") usa o corpo humano
 ## animado; "pele" é o tom de pele e "cor" pinta a roupa. "anim_ataque" escolhe
-## o gesto: "corpo", "arco" ou "magia".
+## o gesto: "corpo", "arco" ou "magia". "equipamento" lista os itens com que o
+## herói começa (ids de scripts/itens.gd).
 
 const CLASSES := {
 	"guerreiro": {
 		"nome": "Brann",
+		"equipamento": ["espada_longa", "escudo_redondo", "elmo", "ombreiras_placas", "peitoral_placas",
+			"manoplas_placas", "grevas_placas", "botas_placas"],
 		"modelo": "masculino",
 		"pele": Color(0.74, 0.53, 0.40),
 		"anim_ataque": "corpo",
@@ -34,6 +37,7 @@ const CLASSES := {
 	},
 	"arqueiro": {
 		"nome": "Lyra",
+		"equipamento": ["arco_longo", "gibao_couro", "luvas_couro", "calca_couro", "botas_couro"],
 		"modelo": "feminino",
 		"pele": Color(0.76, 0.56, 0.44),
 		"anim_ataque": "arco",
@@ -53,6 +57,7 @@ const CLASSES := {
 	},
 	"mago_combate": {
 		"nome": "Ignis",
+		"equipamento": ["cajado_fogo", "capuz_fogo", "tunica_fogo", "botas_couro"],
 		"modelo": "masculino",
 		"pele": Color(0.46, 0.31, 0.22),
 		"anim_ataque": "magia",
@@ -72,6 +77,7 @@ const CLASSES := {
 	},
 	"mago_natureza": {
 		"nome": "Sylva",
+		"equipamento": ["cajado_natureza", "tunica_natureza", "botas_couro"],
 		"modelo": "feminino",
 		"pele": Color(0.62, 0.43, 0.30),
 		"anim_ataque": "magia",
@@ -95,6 +101,9 @@ const CLASSES := {
 }
 
 const ORDEM_DO_GRUPO := ["guerreiro", "arqueiro", "mago_combate", "mago_natureza"]
+
+## Itens que o grupo carrega sobrando, para trocar na janela de equipamento (I).
+const BOLSA_INICIAL := ["capuz", "gibao_couro", "calca_couro", "luvas_couro"]
 
 const INIMIGOS := {
 	"goblin": {

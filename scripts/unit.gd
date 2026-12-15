@@ -8,6 +8,7 @@ signal hp_changed(unit)
 
 const PROJECTILE := preload("res://scripts/projectile.gd")
 const CORPO_HUMANO := preload("res://scripts/corpo_humano.gd")
+const ITENS := preload("res://scripts/itens.gd")
 
 ## 0 = heróis, 1 = inimigos
 var team := 0
@@ -28,6 +29,13 @@ var model_type := ""
 var skin_color := Color(0.78, 0.56, 0.42)
 ## "corpo", "arco" ou "magia": gesto do ataque no modelo humano
 var attack_anim := "corpo"
+
+## slot -> id do item (veja scripts/itens.gd)
+var equipamento := {}
+## soma da defesa dos itens: dano recebido × 60 / (60 + defesa)
+var defesa := 0.0
+var _dano_base := 10.0
+var _equip_inicial: Array = []
 
 var target = null
 var move_target := Vector3.ZERO
@@ -61,6 +69,8 @@ func configure(data: Dictionary) -> void:
 	model_type = data.get("modelo", model_type)
 	skin_color = data.get("pele", skin_color)
 	attack_anim = data.get("anim_ataque", "arco" if ranged else "corpo")
+	_dano_base = attack_damage
+	_equip_inicial = data.get("equipamento", [])
 
 
 func _ready() -> void:
@@ -70,6 +80,8 @@ func _ready() -> void:
 	hp = max_hp
 	add_to_group("heroes" if team == 0 else "enemies")
 	_build_visuals()
+	for id in _equip_inicial:
+		equipar(id)
 	_update_bar()
 
 
@@ -216,6 +228,7 @@ func perform_attack(t) -> void:
 func take_damage(amount: float, source = null) -> void:
 	if dead:
 		return
+	amount *= 60.0 / (60.0 + defesa)
 	hp = maxf(hp - amount, 0.0)
 	flash(Color(1.0, 0.3, 0.3), 0.25)
 	_update_bar()
@@ -303,3 +316,57 @@ func _face(dir: Vector3) -> void:
 func _update_bar() -> void:
 	if _hp_bar:
 		_hp_bar.scale.x = maxf(hp / max_hp, 0.001)
+
+
+# --- Equipamento --------------------------------------------------------------
+
+## Classe usada nas restrições dos itens (heróis definem class_id).
+func classe_item() -> String:
+	var c = get("class_id")
+	return c if c != null else ""
+
+
+## Equipa o item e devolve os ids que saíram (para voltar à bolsa).
+func equipar(id: String) -> Array:
+	var d := ITENS.dados(id)
+	if d.is_empty():
+		return []
+	var saiu := []
+	var slot: String = d["slot"]
+	var outra_mao := ""
+	if slot == "mao_direita":
+		outra_mao = "mao_esquerda"
+	elif slot == "mao_esquerda":
+		outra_mao = "mao_direita"
+	if equipamento.has(slot):
+		saiu.append(desequipar(slot))
+	if outra_mao != "" and equipamento.has(outra_mao):
+		var outro := ITENS.dados(equipamento[outra_mao])
+		if d.get("duas_maos", false) or outro.get("duas_maos", false):
+			saiu.append(desequipar(outra_mao))
+	equipamento[slot] = id
+	if _humano != null:
+		_humano.vestir(slot, id)
+	_recalcular_bonus()
+	return saiu
+
+
+func desequipar(slot: String) -> String:
+	var id: String = equipamento.get(slot, "")
+	if id == "":
+		return ""
+	equipamento.erase(slot)
+	if _humano != null:
+		_humano.despir(slot)
+	_recalcular_bonus()
+	return id
+
+
+func _recalcular_bonus() -> void:
+	var dano := 0.0
+	defesa = 0.0
+	for slot in equipamento:
+		var d := ITENS.dados(equipamento[slot])
+		dano += d.get("dano", 0.0)
+		defesa += d.get("defesa", 0.0)
+	attack_damage = _dano_base + dano

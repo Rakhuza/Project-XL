@@ -35,8 +35,7 @@ def malha(f, filtro=None, caixa=CAIXA_CORPO, passo=0.005):
     vol, origem = _grade(f, caixa[0], caixa[1], passo)
     v, t, _, _ = marching_cubes(vol, 0.0, spacing=(passo, passo, passo))
     v = v + origem
-    # o marching cubes do skimage gera triângulos com a normal para dentro
-    t = t[:, ::-1]
+    # (com o campo negativo dentro, o skimage já gera as faces viradas para fora)
     if filtro is not None:
         c = v[t].mean(axis=1)
         keep = filtro(c[:, 0], c[:, 1], c[:, 2]) > 0

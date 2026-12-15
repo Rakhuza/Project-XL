@@ -1,8 +1,10 @@
 extends CanvasLayer
 ## Interface: retratos do grupo com vida e regras de IA, ouro, formação,
-## aviso de pausa, mensagens e ajuda de controles.
+## aviso de pausa, mensagens, ajuda de controles e janela de equipamento (I).
 
-const HELP := "Clique: mover / atacar   ·   Clique num herói, 1-4 ou F1-F4: trocar líder   ·   F: formação\nEspaço: pausa ativa (dá para dar ordens pausado)   ·   Q / E: girar câmera   ·   Roda: zoom   ·   R: reiniciar"
+const ITENS := preload("res://scripts/itens.gd")
+
+const HELP := "Clique: mover / atacar   ·   Clique num herói, 1-4 ou F1-F4: trocar líder   ·   F: formação\nEspaço: pausa ativa (dá para dar ordens pausado)   ·   I: equipamento   ·   Q / E: girar câmera   ·   Roda: zoom   ·   R: reiniciar"
 
 var party = null
 
@@ -11,11 +13,14 @@ var _rows: Array = []
 var _info: Label
 var _pause: Label
 var _message: Label
+var _equip: PanelContainer
+var _equip_box: VBoxContainer
 
 
 func setup(p) -> void:
 	party = p
 	party.changed.connect(_rebuild)
+	party.changed.connect(_rebuild_equip)
 	_rebuild()
 
 
@@ -56,6 +61,18 @@ func _ready() -> void:
 	_message.offset_bottom = 40.0
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message.visible = false
+
+	_equip = PanelContainer.new()
+	_equip.anchor_left = 1.0
+	_equip.anchor_right = 1.0
+	_equip.offset_left = -340.0
+	_equip.offset_right = -16.0
+	_equip.offset_top = 80.0
+	_equip.visible = false
+	_equip_box = VBoxContainer.new()
+	_equip_box.add_theme_constant_override("separation", 3)
+	_equip.add_child(_equip_box)
+	add_child(_equip)
 
 	var help := _make_label(14)
 	help.text = HELP
@@ -133,3 +150,102 @@ func _process(_delta: float) -> void:
 		row["bar"].value = h.hp
 		row["button"].modulate = Color(1.0, 0.85, 0.35) if h == leader else Color.WHITE
 	_info.text = "Ouro: %d\nFormação: %s  (F)" % [party.gold, party.formation_name()]
+
+
+# --- Janela de equipamento -------------------------------------------------
+
+func toggle_equipment() -> void:
+	_equip.visible = not _equip.visible
+	_rebuild_equip()
+
+
+func _rebuild_equip() -> void:
+	if _equip == null or not _equip.visible:
+		return
+	for c in _equip_box.get_children():
+		c.queue_free()
+	var h = party.get_leader() if party != null else null
+	if h == null:
+		_equip.visible = false
+		return
+
+	var titulo := Label.new()
+	titulo.text = "Equipamento · %s" % h.display_name
+	titulo.add_theme_font_size_override("font_size", 18)
+	_equip_box.add_child(titulo)
+	var stats := Label.new()
+	stats.text = "Dano %d   ·   Defesa %d" % [roundi(h.attack_damage), roundi(h.defesa)]
+	stats.modulate = Color(0.85, 0.85, 0.85)
+	_equip_box.add_child(stats)
+
+	for slot in ITENS.SLOTS:
+		var id: String = h.equipamento.get(slot, "")
+		var b := _botao("%s:  %s" % [ITENS.NOMES_SLOT[slot], ITENS.dados(id).get("nome", "—") if id != "" else "—"])
+		if id != "":
+			b.tooltip_text = "Clique para guardar na bolsa\n" + _bonus(id)
+			b.pressed.connect(_desequipar.bind(h, slot))
+		else:
+			b.disabled = true
+		_equip_box.add_child(b)
+
+	var bolsa_t := Label.new()
+	bolsa_t.text = "Bolsa do grupo"
+	bolsa_t.add_theme_font_size_override("font_size", 16)
+	_equip_box.add_child(HSeparator.new())
+	_equip_box.add_child(bolsa_t)
+	if party.bolsa.is_empty():
+		var vazio := Label.new()
+		vazio.text = "(vazia)"
+		vazio.modulate = Color(0.7, 0.7, 0.7)
+		_equip_box.add_child(vazio)
+	for i in party.bolsa.size():
+		var id: String = party.bolsa[i]
+		var d := ITENS.dados(id)
+		var b := _botao("%s  (%s)" % [d.get("nome", id), ITENS.NOMES_SLOT[d["slot"]]])
+		b.tooltip_text = _bonus(id)
+		if ITENS.pode_usar(id, h.classe_item()):
+			b.pressed.connect(_equipar.bind(h, i))
+		else:
+			b.disabled = true
+			b.tooltip_text += "\n(não serve para esta classe)"
+		_equip_box.add_child(b)
+
+	var dica := Label.new()
+	dica.text = "Troque o líder (1-4) para equipar outro herói"
+	dica.add_theme_font_size_override("font_size", 11)
+	dica.modulate = Color(0.75, 0.75, 0.75)
+	_equip_box.add_child(dica)
+
+
+func _botao(texto: String) -> Button:
+	var b := Button.new()
+	b.text = texto
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.focus_mode = Control.FOCUS_NONE
+	return b
+
+
+func _bonus(id: String) -> String:
+	var d := ITENS.dados(id)
+	var partes := []
+	if d.get("dano", 0.0) > 0.0:
+		partes.append("+%d dano" % roundi(d["dano"]))
+	if d.get("defesa", 0.0) > 0.0:
+		partes.append("+%d defesa" % roundi(d["defesa"]))
+	return "  ·  ".join(partes)
+
+
+func _desequipar(h, slot: String) -> void:
+	var id: String = h.desequipar(slot)
+	if id != "":
+		party.bolsa.append(id)
+	_rebuild_equip()
+
+
+func _equipar(h, indice: int) -> void:
+	var id: String = party.bolsa[indice]
+	party.bolsa.remove_at(indice)
+	for saiu in h.equipar(id):
+		if saiu != "":
+			party.bolsa.append(saiu)
+	_rebuild_equip()

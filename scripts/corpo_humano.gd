@@ -13,6 +13,7 @@ const MODELOS := {
 	"masculino": "res://assets/modelos/humanos/humano_masculino.glb",
 	"feminino": "res://assets/modelos/humanos/humano_feminino.glb",
 }
+const ITENS := preload("res://scripts/itens.gd")
 const DEDOS := ["Index", "Middle", "Ring", "Little"]
 const SEGMENTOS := ["Proximal", "Intermediate", "Distal"]
 
@@ -23,6 +24,10 @@ var _mat_roupa: StandardMaterial3D
 var _cor_pele := Color.WHITE
 var _cor_roupa := Color.WHITE
 var _rest := []        # índice do osso -> Basis global em repouso
+var _rest_t := []      # índice do osso -> Transform3D global em repouso
+var _tipo := "masculino"
+var _itens := {}       # slot -> nó do item vestido
+var _armas := {"Left": "", "Right": ""}  # tipo de arma em cada mão
 var _pai := []         # índice do osso -> índice do pai (-1 se raiz)
 var _idx := {}         # nome do osso -> índice
 
@@ -38,6 +43,7 @@ var _cor_flash := Color.WHITE
 
 func setup(tipo: String, cor_pele: Color, cor_roupa: Color) -> void:
 	var cena: PackedScene = load(MODELOS.get(tipo, MODELOS["masculino"]))
+	_tipo = tipo if MODELOS.has(tipo) else "masculino"
 	_modelo = cena.instantiate()
 	add_child(_modelo)
 	# O modelo olha para +Z; as unidades do jogo andam para -Z.
@@ -59,7 +65,8 @@ func setup(tipo: String, cor_pele: Color, cor_roupa: Color) -> void:
 
 	for i in skeleton.get_bone_count():
 		_idx[skeleton.get_bone_name(i)] = i
-		_rest.append(skeleton.get_bone_global_rest(i).basis.orthonormalized())
+		_rest_t.append(skeleton.get_bone_global_rest(i))
+		_rest.append(_rest_t[i].basis.orthonormalized())
 		_pai.append(skeleton.get_bone_parent(i))
 	_tempo = randf() * 10.0  # cada um respira num ritmo diferente
 	_aplicar({})
@@ -116,6 +123,104 @@ func cair(cenario: Node) -> void:
 
 
 # --------------------------------------------------------------------------
+# Equipamento
+# --------------------------------------------------------------------------
+func vestir(slot: String, id: String) -> void:
+	despir(slot)
+	var d: Dictionary = ITENS.dados(id)
+	var cena: PackedScene = load(ITENS.caminho_modelo(id, _tipo))
+	if cena == null:
+		push_warning("Modelo do item não encontrado: %s" % id)
+		return
+	var inst: Node3D = cena.instantiate()
+	if d.has("arma"):
+		_vestir_arma(slot, d, inst)
+	else:
+		_vestir_armadura(slot, d, inst)
+
+
+func despir(slot: String) -> void:
+	if _itens.has(slot):
+		_itens[slot].queue_free()
+		_itens.erase(slot)
+	if slot == "mao_esquerda":
+		_armas["Left"] = ""
+	elif slot == "mao_direita":
+		_armas["Right"] = ""
+
+
+## Armadura/roupa: a malha usa o esqueleto do personagem (mesmos ossos, mesma ordem).
+func _vestir_armadura(slot: String, d: Dictionary, inst: Node3D) -> void:
+	var suporte := Node3D.new()
+	suporte.name = "item_" + slot
+	skeleton.add_child(suporte)
+	var cores: Dictionary = d.get("cores", {})
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var skin := mi.skin
+		mi.get_parent().remove_child(mi)
+		suporte.add_child(mi)
+		mi.transform = Transform3D.IDENTITY
+		mi.skin = skin
+		mi.skeleton = mi.get_path_to(skeleton)
+		_recolorir(mi, cores)
+	inst.free()
+	_itens[slot] = suporte
+
+
+## Arma: presa ao osso da mão (escudo: ao antebraço), sem deformar.
+func _vestir_arma(slot: String, d: Dictionary, inst: Node3D) -> void:
+	var lado := "Left" if slot == "mao_esquerda" else "Right"
+	var osso := lado + "Hand"
+	var alvo: Transform3D  # onde a arma fica, no esqueleto em repouso (pose T)
+	if d["arma"] == "escudo":
+		osso = lado + "LowerArm"
+		var a: Vector3 = _rest_t[_idx[lado + "LowerArm"]].origin
+		var b: Vector3 = _rest_t[_idx[lado + "Hand"]].origin
+		# no meio do antebraço, do lado de fora (costas da mão = +Y na pose T)
+		alvo = Transform3D(Basis.IDENTITY, (a + b) * 0.5 + Vector3(0, 0.055, 0))
+	else:
+		alvo = _empunhadura(lado)
+	var suporte := BoneAttachment3D.new()
+	suporte.name = "item_" + slot
+	skeleton.add_child(suporte)
+	suporte.bone_name = osso
+	suporte.add_child(inst)
+	inst.transform = _rest_t[_idx[osso]].affine_inverse() * alvo
+	_recolorir_tudo(inst, d.get("cores", {}))
+	_itens[slot] = suporte
+	_armas[lado] = d["arma"]
+
+
+## Centro do punho fechado, com o eixo +Y da arma no eixo do punho
+## (+Z do esqueleto na pose T, para onde apontam os polegares).
+func _empunhadura(lado: String) -> Transform3D:
+	var pulso: Vector3 = _rest_t[_idx[lado + "Hand"]].origin
+	var nos: Vector3 = _rest_t[_idx[lado + "MiddleProximal"]].origin
+	var ponto := pulso + (nos - pulso) * 0.80 + Vector3(0, -0.022, 0)
+	return Transform3D(Basis(Vector3.RIGHT, PI * 0.5), ponto)
+
+
+func _recolorir_tudo(raiz: Node, cores: Dictionary) -> void:
+	for n in raiz.find_children("*", "MeshInstance3D", true, false):
+		_recolorir(n, cores)
+
+
+func _recolorir(mi: MeshInstance3D, cores: Dictionary) -> void:
+	if cores.is_empty():
+		return
+	for s in mi.mesh.get_surface_count():
+		var m := mi.mesh.surface_get_material(s)
+		if m == null:
+			continue
+		for nome in cores:
+			if m.resource_name.begins_with(nome) and m is BaseMaterial3D:
+				var novo := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+				novo.albedo_color = cores[nome]
+				mi.set_surface_override_material(s, novo)
+
+
+# --------------------------------------------------------------------------
 # Poses
 # --------------------------------------------------------------------------
 static func _r(eixo: Vector3, graus: float) -> Quaternion:
@@ -165,6 +270,24 @@ func _pose() -> Dictionary:
 			for i in SEGMENTOS.size():
 				p[n + d + SEGMENTOS[i]] = _r(Z, -f * (14.0 + 6.0 * i))
 		p[n + "ThumbProximal"] = _r(Z, -f * 10.0)
+		var arma: String = _armas[n]
+		if arma != "" and arma != "escudo":
+			# mão fechada segurando o cabo
+			for d in DEDOS:
+				for i in SEGMENTOS.size():
+					p[n + d + SEGMENTOS[i]] = _r(Z, -f * [72.0, 88.0, 55.0][i])
+			p[n + "ThumbProximal"] = _r(Z, -f * 25.0)
+			p[n + "ThumbDistal"] = _r(Z, -f * 35.0)
+		match arma:
+			"espada":   # espada em guarda, apontando para a frente e para cima
+				p[n + "LowerArm"] = _r(Y, -f * (40.0 + 10.0 * a * maxf(-s * f, 0.0)))
+			"cajado":   # antebraço à frente, cajado em pé
+				p[n + "UpperArm"] = _r(X, -0.3 * balanco + 8.0) * _r(Z, -72.0 * f)
+				p[n + "LowerArm"] = _r(Y, -f * 80.0)
+			"arco":     # arco baixo, à frente do corpo
+				p[n + "LowerArm"] = _r(Y, -f * 60.0)
+			"escudo":   # escudo à frente do quadril
+				p[n + "LowerArm"] = _r(Y, -f * 45.0)
 
 	if _ataque > 0.0:
 		_pose_ataque(p, 1.0 - _ataque / _dur_ataque)
@@ -186,6 +309,7 @@ func _pose_ataque(p: Dictionary, t: float) -> void:
 			# braço esquerdo estica para a frente, o direito puxa a corda
 			alvo["LeftUpperArm"] = _r(Y, -88.0) * _r(Z, -8.0)
 			alvo["LeftLowerArm"] = _r(Y, -6.0)
+			alvo["LeftHand"] = _r(X, -90.0)  # gira o punho: o arco fica em pé
 			alvo["RightUpperArm"] = _r(Y, 70.0) * _r(Z, 6.0)
 			alvo["RightLowerArm"] = _r(Y, 135.0)
 			alvo["Spine"] = _r(Y, 20.0)
@@ -198,6 +322,10 @@ func _pose_ataque(p: Dictionary, t: float) -> void:
 			alvo["LeftLowerArm"] = _r(Y, -20.0)
 			alvo["RightLowerArm"] = _r(Y, 20.0)
 			alvo["Chest"] = _r(X, -6.0)
+			if _armas["Right"] == "cajado":
+				# o cajado continua em pé, erguido à frente; só a mão livre empurra
+				alvo["RightUpperArm"] = _r(X, -50.0 - 15.0 * sin(t * PI)) * _r(Z, 72.0)
+				alvo["RightLowerArm"] = _r(Y, 80.0)
 	for nome in alvo:
 		var base: Quaternion = p.get(nome, Quaternion.IDENTITY)
 		p[nome] = base.slerp(alvo[nome], w)
