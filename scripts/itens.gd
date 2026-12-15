@@ -34,7 +34,7 @@ const LISTA := {
 	},
 	"escudo_redondo": {
 		"nome": "Escudo redondo", "slot": "mao_esquerda", "modelo": "escudo_redondo", "arma": "escudo",
-		"defesa": 8.0, "classes": ["guerreiro"],
+		"defesa": 8.0, "bloqueio": 0.25, "classes": ["guerreiro"],
 	},
 	"arco_longo": {
 		"nome": "Arco longo", "slot": "mao_esquerda", "modelo": "arco_longo", "arma": "arco",

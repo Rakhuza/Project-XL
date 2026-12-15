@@ -34,6 +34,7 @@ var attack_anim := "corpo"
 var equipamento := {}
 ## soma da defesa dos itens: dano recebido × 60 / (60 + defesa)
 var defesa := 0.0
+var bloqueio := 0.0  # chance de aparar um golpe com o escudo
 var _dano_base := 10.0
 var _equip_inicial: Array = []
 
@@ -239,16 +240,37 @@ func take_damage(amount: float, source = null) -> void:
 	if dead:
 		return
 	amount *= 60.0 / (60.0 + defesa)
+	var aparou := _tenta_bloquear(source)
+	if aparou:
+		amount *= 0.25
 	hp = maxf(hp - amount, 0.0)
-	flash(Color(1.0, 0.3, 0.3), 0.25)
+	if aparou:
+		flash(Color(0.75, 0.85, 1.0), 0.2)
+	else:
+		flash(Color(1.0, 0.3, 0.3), 0.25)
 	if _humano != null and hp > 0.0:
-		_humano.reagir()
+		if aparou:
+			_humano.bloquear()
+		else:
+			_humano.reagir()
 	_update_bar()
 	hp_changed.emit(self)
 	if hp <= 0.0:
 		die()
 		return
 	on_damaged(source)
+
+
+## Escudo: só apara o que vem pela frente.
+func _tenta_bloquear(source) -> bool:
+	if bloqueio <= 0.0 or source == null or not is_instance_valid(source):
+		return false
+	var para: Vector3 = source.global_position - global_position
+	para.y = 0.0
+	var frente := -global_transform.basis.z
+	if para.length() > 0.01 and frente.dot(para.normalized()) < 0.2:
+		return false
+	return randf() < bloqueio
 
 
 func heal(amount: float) -> void:
@@ -377,8 +399,10 @@ func desequipar(slot: String) -> String:
 func _recalcular_bonus() -> void:
 	var dano := 0.0
 	defesa = 0.0
+	bloqueio = 0.0
 	for slot in equipamento:
 		var d := ITENS.dados(equipamento[slot])
 		dano += d.get("dano", 0.0)
 		defesa += d.get("defesa", 0.0)
+		bloqueio += d.get("bloqueio", 0.0)
 	attack_damage = _dano_base + dano

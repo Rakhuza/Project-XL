@@ -143,6 +143,8 @@ As animações dos humanos são procedurais (`scripts/corpo_humano.gd`), sem arq
 
 - **Locomoção com pés plantados**: o passo é calculado pela velocidade real, com IK de duas juntas nas pernas; caminhada e corrida se misturam conforme a velocidade (pé quase sem deslizar na corrida). Quadril gira e balança, tronco inclina nas curvas, braços oscilam opostos às pernas.
 - **Ataques em fases** (preparação, golpe, recuperação) para espada, arco, magia e cura; o dano/projétil sai no instante do impacto da animação, não no início.
+- **Sequência de espada**: corte diagonal → corte horizontal → estocada, encadeados enquanto o combate continua (recomeça após 2,5 s sem atacar). Na investida o pé de trás fica plantado.
+- **Bloqueio com escudo**: o escudo redondo dá 25% de chance de aparar golpes vindos da frente (dano × 0,25); o herói ergue o escudo e pisca em azul-claro.
 - **Repouso** com respiração e olhar, **reação a dano** (tranco para trás) e **queda** ao morrer, com a arma escapando da mão e caindo deitada no chão.
 
 Bancada de teste (renderiza quadros e mede deslize dos pés e saltos do quadril):
@@ -151,4 +153,4 @@ Bancada de teste (renderiza quadros e mede deslize dos pés e saltos do quadril)
 godot --path . -s res://tools/bancada/bancada_animacao.gd -- correr --itens espada_longa,escudo_redondo
 ```
 
-Modos: `correr`, `andar`, `arrancar`, `parado`, `espada`, `arco`, `magia`, `cura`, `golpe`, `morte`. Opções: `--corpo feminino`, `--vel`, `--quadros`, `--lado/--frente/--tres-quartos`, `--sem-fotos`, `--saida`.
+Modos: `correr`, `andar`, `arrancar`, `parado`, `espada` (`--variante 0/1/2`), `bloqueio`, `arco`, `magia`, `cura`, `golpe`, `morte`. Opções: `--corpo feminino`, `--vel`, `--quadros`, `--lado/--frente/--tres-quartos`, `--sem-fotos`, `--saida`.

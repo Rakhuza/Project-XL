@@ -105,7 +105,11 @@ func _process(_delta: float) -> bool:
 	if quadro == 2:
 		match modo:
 			"espada":
+				corpo._variante = int(opc.get("variante", "0")) - 1
+				corpo._ultimo_golpe = corpo._tempo
 				corpo.atacar("corpo")
+			"bloqueio":
+				corpo.bloquear()
 			"arco":
 				corpo.atacar("arco")
 			"magia":

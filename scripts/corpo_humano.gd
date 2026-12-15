@@ -30,6 +30,9 @@ const Z := Vector3(0, 0, 1)
 
 ## Fração da duração de cada gesto em que acontece o impacto (golpe acerta,
 ## flecha sai, magia é lançada).
+## Golpes de espada em sequência: corte diagonal, corte horizontal de volta, estocada.
+const IMPACTO_CORPO := [0.40, 0.40, 0.46]
+const DUR_BLOQUEIO := 0.45
 const IMPACTO := {"corpo": 0.40, "arco": 0.62, "magia": 0.46, "cura": 0.45}
 ## Duração natural de cada gesto (s); o jogo encurta se a recarga for menor.
 const DURACAO := {"corpo": 0.62, "arco": 0.85, "magia": 0.70, "cura": 0.80}
@@ -57,6 +60,10 @@ var _yaw_ant := 0.0
 var _ataque := 0.0     # tempo que falta do gesto
 var _dur_ataque := 0.6
 var _tipo_ataque := "corpo"
+var _variante := 0         # qual golpe da sequência de espada
+var _ultimo_golpe := -10.0
+var _investida := 0.0
+var _bloqueio := 0.0       # tempo que falta do bloqueio com escudo
 const DUR_GOLPE := 0.36
 var _golpe := 0.0      # tempo que falta do recuo por dano
 var _flash := 0.0
@@ -134,6 +141,7 @@ func atualizar(delta: float, velocidade: float) -> void:
 	_fase = fmod(_fase + delta * cadencia * smoothstep(0.05, 0.4, _vel), 1.0)
 	_ataque = maxf(_ataque - delta, 0.0)
 	_golpe = maxf(_golpe - delta, 0.0)
+	_bloqueio = maxf(_bloqueio - delta, 0.0)
 	_prox_olhar -= delta
 	if _prox_olhar <= 0.0:
 		_prox_olhar = randf_range(2.5, 6.0)
@@ -153,7 +161,17 @@ func atacar(tipo: String, duracao: float = -1.0) -> float:
 	_tipo_ataque = tipo
 	_dur_ataque = duracao if duracao > 0.0 else DURACAO.get(tipo, 0.6)
 	_ataque = _dur_ataque
+	if tipo == "corpo":
+		# encadeia os golpes enquanto o combate continua; recomeça depois de uma pausa
+		_variante = 0 if _tempo - _ultimo_golpe > 2.5 else (_variante + 1) % 3
+		_ultimo_golpe = _tempo
+		return _dur_ataque * float(IMPACTO_CORPO[_variante])
 	return _dur_ataque * IMPACTO.get(tipo, 0.4)
+
+
+## Ergue o escudo e apara o golpe.
+func bloquear() -> void:
+	_bloqueio = DUR_BLOQUEIO
 
 
 ## Recuo rápido ao levar dano (soma por cima do que estiver fazendo).
@@ -417,6 +435,9 @@ func _pose() -> Dictionary:
 	var peso := sin(_tempo * 0.55) * (1.0 - mov)
 	var ataque_t := 1.0 - _ataque / _dur_ataque if _ataque > 0.0 else -1.0
 	var p_ataque := _ataque_quadril(ataque_t)  # x: agacha, y: investida
+	# o pé da frente sobe um pouco enquanto a investida avança ou recua
+	var passinho := clampf(absf(p_ataque.y - _investida) / maxf(_dt, 0.001) * 0.05, 0.0, 0.05)
+	_investida = p_ataque.y
 	bob += p_ataque.x
 	# se um pé no chão está longe demais, o quadril desce um pouco (suave, sem pulo)
 	var ajuste := 0.0
@@ -461,8 +482,14 @@ func _pose() -> Dictionary:
 		var pp: Dictionary = _perna[n]
 		var h: Vector3 = pp["quadril"]
 		var anda_quadril: Vector3 = centro + gira * (h - centro) - h
-		_ik_perna(pp, n, float(pp["tornozelo"].z) + a[0] - anda_quadril.z,
-			float(pp["tornozelo"].y) + a[1] - bob - anda_quadril.y, a[2], p)
+		# investida: o pé de trás fica plantado; o da frente (direito) acompanha com um passinho
+		var inv_z := -p_ataque.y
+		var inv_y := 0.0
+		if n == "Right":
+			inv_z = 0.0
+			inv_y = passinho
+		_ik_perna(pp, n, float(pp["tornozelo"].z) + a[0] - anda_quadril.z + inv_z,
+			float(pp["tornozelo"].y) + a[1] - bob - anda_quadril.y + inv_y, a[2], p)
 		p[n + "UpperLeg"] = _r(Y, -giro_bacia) * p[n + "UpperLeg"]
 	p["Spine"] = _r(X, inclina * 0.6) * _r(Y, lerpf(4.0, 7.0, g) * torcao) * _r(Z, curva * 0.6 - 2.5 * peso)
 	p["Chest"] = _r(X, inclina * 0.4 + 1.2 * resp) * _r(Y, lerpf(3.0, 6.0, g) * torcao)
@@ -509,6 +536,20 @@ func _pose() -> Dictionary:
 
 	if ataque_t >= 0.0:
 		_pose_ataque(p, ataque_t)
+	if _bloqueio > 0.0:
+		# escudo sobe à frente do peito, corpo firma e recua meio passo
+		var u := 1.0 - _bloqueio / DUR_BLOQUEIO
+		var k := smoothstep(0.0, 0.15, u) * (1.0 - smoothstep(0.6, 1.0, u))
+		var alvo_b := {
+			"LeftUpperArm": _r(Y, -45.0) * _r(Z, -45.0),
+			"LeftLowerArm": _r(Y, -95.0) * _r(X, -35.0),
+			"Spine": _r(X, -6.0) * _r(Y, 12.0),
+			"Neck": _r(X, 8.0),
+		}
+		for nome in alvo_b:
+			var base: Quaternion = p.get(nome, Quaternion.IDENTITY)
+			p[nome] = base.slerp(alvo_b[nome], k)
+		_desloc.y -= 0.03 * k
 	if _golpe > 0.0:
 		# tranco rápido para trás e volta devagar
 		var u := 1.0 - _golpe / DUR_GOLPE
@@ -566,6 +607,13 @@ func _ataque_quadril(t: float) -> Vector2:
 		return Vector2.ZERO
 	match _tipo_ataque:
 		"corpo":
+			match _variante:
+				1:
+					return Vector2(_curva([[0.0, 0.0], [0.3, -0.04], [0.45, -0.05], [1.0, 0.0]], t),
+						_curva([[0.0, 0.0], [0.3, 0.0], [0.42, 0.06], [0.7, 0.05], [1.0, 0.0]], t))
+				2:
+					return Vector2(_curva([[0.0, 0.0], [0.32, -0.05], [0.48, -0.07], [0.75, -0.05], [1.0, 0.0]], t),
+						_curva([[0.0, 0.0], [0.32, -0.07], [0.48, 0.20], [0.72, 0.15], [1.0, 0.0]], t))
 			return Vector2(_curva([[0.0, 0.0], [0.3, -0.03], [0.42, -0.06], [0.7, -0.04], [1.0, 0.0]], t),
 				_curva([[0.0, 0.0], [0.25, -0.04], [0.42, 0.14], [0.65, 0.10], [1.0, 0.0]], t))
 		"magia":
@@ -582,6 +630,33 @@ func _pose_ataque(p: Dictionary, t: float) -> void:
 	var alvo := {}
 	var cajado: bool = _armas["Right"] == "cajado"
 	match _tipo_ataque:
+		"corpo" when _variante == 1:
+			# corte horizontal: a lâmina vem de trás pela esquerda e varre à frente
+			var gira := _curva([[0.0, 60.0], [0.30, 140.0], [0.40, 85.0], [0.50, 40.0], [0.75, 35.0], [1.0, 60.0]], t)
+			var cot := _curva([[0.0, 40.0], [0.30, 110.0], [0.42, 30.0], [0.55, 10.0], [1.0, 40.0]], t)
+			var torce := _curva([[0.0, 0.0], [0.30, 26.0], [0.45, -10.0], [0.60, -26.0], [1.0, 0.0]], t)
+			alvo["RightUpperArm"] = _r(Y, gira) * _r(Z, _curva([[0.0, 72.0], [0.3, 25.0], [0.55, 20.0], [1.0, 72.0]], t))
+			alvo["RightLowerArm"] = _r(Y, cot)
+			# punho vira para a lâmina seguir a linha do braço, na horizontal
+			alvo["RightHand"] = _r(Y, -_curva([[0.0, 0.0], [0.25, 60.0], [0.6, 60.0], [1.0, 0.0]], t))
+			alvo["Spine"] = _r(Y, torce) * _r(X, 6.0)
+			alvo["Chest"] = _r(Y, torce * 0.6)
+			alvo["Neck"] = _r(Y, -torce * 0.8)
+			alvo["LeftUpperArm"] = _r(X, -_curva([[0.0, 10.0], [0.3, 30.0], [1.0, 10.0]], t)) * _r(Z, -66.0)
+			alvo["LeftLowerArm"] = _r(Y, -70.0)
+		"corpo" when _variante == 2:
+			# estocada: recolhe a espada junto ao quadril e estende o braço com o corpo
+			var frente := _curva([[0.0, 60.0], [0.32, 10.0], [0.46, 88.0], [0.72, 85.0], [1.0, 60.0]], t)
+			var cot := _curva([[0.0, 40.0], [0.32, 115.0], [0.46, 5.0], [0.72, 8.0], [1.0, 40.0]], t)
+			alvo["RightUpperArm"] = _r(Y, frente) * _r(Z, _curva([[0.0, 72.0], [0.32, 60.0], [0.46, 12.0], [0.72, 14.0], [1.0, 72.0]], t))
+			alvo["RightLowerArm"] = _r(Y, cot)
+			alvo["RightHand"] = _r(Y, -_curva([[0.0, 0.0], [0.32, 20.0], [0.46, 80.0], [0.72, 80.0], [1.0, 0.0]], t))
+			var torce := _curva([[0.0, 0.0], [0.32, -22.0], [0.46, 18.0], [0.72, 14.0], [1.0, 0.0]], t)
+			alvo["Spine"] = _r(Y, torce) * _r(X, _curva([[0.0, 4.0], [0.32, 0.0], [0.46, 16.0], [1.0, 4.0]], t))
+			alvo["Chest"] = _r(Y, torce * 0.5)
+			alvo["Neck"] = _r(Y, -torce * 0.8) * _r(X, -8.0)
+			alvo["LeftUpperArm"] = _r(X, -_curva([[0.0, 10.0], [0.32, 40.0], [0.5, 15.0], [1.0, 10.0]], t)) * _r(Z, -66.0)
+			alvo["LeftLowerArm"] = _r(Y, -70.0)
 		"corpo":
 			# braço direito sobe por trás do ombro, desce cortando na diagonal e acompanha
 			var ergue := _curva([[0.0, 30.0], [0.30, 170.0], [0.42, 40.0], [0.55, -5.0], [0.75, 10.0], [1.0, 30.0]], t)

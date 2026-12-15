@@ -175,6 +175,8 @@ func _rebuild_equip() -> void:
 	_equip_box.add_child(titulo)
 	var stats := Label.new()
 	stats.text = "Dano %d   ·   Defesa %d" % [roundi(h.attack_damage), roundi(h.defesa)]
+	if h.bloqueio > 0.0:
+		stats.text += "   ·   Bloqueio %d%%" % roundi(h.bloqueio * 100.0)
 	stats.modulate = Color(0.85, 0.85, 0.85)
 	_equip_box.add_child(stats)
 
@@ -232,6 +234,8 @@ func _bonus(id: String) -> String:
 		partes.append("+%d dano" % roundi(d["dano"]))
 	if d.get("defesa", 0.0) > 0.0:
 		partes.append("+%d defesa" % roundi(d["defesa"]))
+	if d.get("bloqueio", 0.0) > 0.0:
+		partes.append("%d%% bloqueio" % roundi(d["bloqueio"] * 100.0))
 	return "  ·  ".join(partes)
 
 
