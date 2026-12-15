@@ -115,7 +115,7 @@ HOMEM = dict(
     caixa=(0.146, 0.104, 0.150), cintura=(0.128, 0.085, 0.120), pelve=(0.145, 0.100, 0.110),
     pescoco_r=0.056,
     braco_r=(0.047, 0.038), antebraco_r=(0.041, 0.027),
-    coxa_r=(0.080, 0.050), canela_r=(0.046, 0.030),
+    coxa_r=(0.080, 0.046), canela_r=(0.044, 0.026),
 )
 
 MULHER = dict(
@@ -125,7 +125,7 @@ MULHER = dict(
     caixa=(0.134, 0.096, 0.145), cintura=(0.118, 0.080, 0.115), pelve=(0.155, 0.104, 0.114),
     pescoco_r=0.046,
     braco_r=(0.041, 0.033), antebraco_r=(0.035, 0.024),
-    coxa_r=(0.090, 0.050), canela_r=(0.044, 0.028),
+    coxa_r=(0.088, 0.045), canela_r=(0.042, 0.024),
 )
 
 
@@ -283,6 +283,11 @@ def corpo(P):
             partes.append((ellipsoid((s * 0.066, -0.060, 1.275), (0.064, 0.058, 0.060)), 0.03))
         else:
             partes.append((ellipsoid((s * 0.066, -0.066, 1.326), (0.080, 0.046, 0.058)), 0.030))  # peitorais
+    if mu > 0.8:
+        # reto abdominal em gomos, bem rasos
+        for zc in (1.190, 1.132, 1.075):
+            for s in (1.0, -1.0):
+                partes.append((ellipsoid((s * 0.029, -0.078, zc), (0.027, 0.0175, 0.029)), 0.016))
     if not fem:
         # volume na frente da pelve (coberto pela roupa de baixo)
         partes.append((ellipsoid((0.0, -0.080, 0.890), (0.034, 0.026, 0.042)), 0.035))
@@ -340,7 +345,7 @@ def corpo(P):
             (ellipsoid((coxa[0] + s * 0.012, -0.022, 0.715), M((0.064, 0.060, 0.170))), 0.05),  # quadríceps
             (ellipsoid((coxa[0] + s * 0.002, 0.030, 0.720), M((0.060, 0.055, 0.155))), 0.05),  # posteriores
             (ellipsoid((coxa[0] - s * 0.032, 0.000, 0.790), (0.050, 0.052, 0.105)), 0.05),     # adutores
-            (ellipsoid((joe[0], -0.044, 0.505), (0.026, 0.016, 0.030)), 0.02),                 # patela
+            (ellipsoid((joe[0], -0.040, 0.505), (0.022, 0.014, 0.026)), 0.02),                 # patela
             (cone(tuple(joe), tuple(tor), kr[0], kr[1]), 0.03),
             (ellipsoid((joe[0] - s * 0.010, 0.026, 0.375), M((0.036, 0.044, 0.095))), 0.04),   # panturrilha
             (ellipsoid((joe[0] + s * 0.016, 0.022, 0.360), M((0.034, 0.040, 0.085))), 0.04),
@@ -364,6 +369,13 @@ def corpo(P):
         (ellipsoid((0.033, -0.108 + CABECA_DY, 1.677), (0.021, 0.014, 0.013)), 0.008),   # órbitas
         (ellipsoid((-0.033, -0.108 + CABECA_DY, 1.677), (0.021, 0.014, 0.013)), 0.008),
     ]
+    frente = -0.095 if not fem else -0.093
+    entalhes.append((ellipsoid((0, frente - 0.001, 1.062), (0.007, 0.011, 0.009)), 0.004))  # umbigo
+    if not fem:
+        entalhes.append((ellipsoid((0, -0.101, 1.150), (0.0035, 0.010, 0.090)), 0.009))  # linha alba
+    if not fem:
+        for s in (1.0, -1.0):
+            entalhes.append((ellipsoid((s * 0.074, -0.104, 1.268), (0.060, 0.014, 0.008)), 0.014))  # sob o peitoral
     for s in (1.0, -1.0):
         # arco por dentro do pé
         entalhes.append((ellipsoid((s * (P["quadril_x"] - 0.012), -0.050, 0.004), (0.018, 0.050, 0.016)), 0.012))
@@ -387,9 +399,10 @@ def regiao_roupa(P):
 
     def calcinha(x, y, z):
         # linha da perna sobe da virilha (x 0,03 / z 0,865) até o quadril
-        nx, nz = -0.09, 0.15
-        L = np.hypot(nx, nz)
-        dist = ((np.abs(x) - 0.03) * nx + (z - 0.865) * nz) / L
+        # a linha da perna desce na parte de trás, cobrindo os glúteos
+        nx, ny, nz = CALCINHA_N
+        L = math.sqrt(nx * nx + ny * ny + nz * nz)
+        dist = ((np.abs(x) - 0.03) * nx + (y - CALCINHA_Y0) * ny + (z - 0.865) * nz) / L
         return np.maximum(z - 0.985, -dist)
 
     def top(x, y, z):
@@ -399,6 +412,8 @@ def regiao_roupa(P):
 
 
 ESPESSURA_ROUPA = 0.004
+CALCINHA_N = (-0.09, 0.042, 0.15)
+CALCINHA_Y0 = -0.09  # na frente do corpo o recorte fica como no plano de x/z
 
 
 class _Vestido:
@@ -429,12 +444,12 @@ def cortes_roupa(P):
     """Planos (ponto, normal, filtro) das bordas da roupa, iguais a regiao_roupa."""
     if not P["feminino"]:
         return [((0, 0, 1.035), (0, 0, 1), None), ((0, 0, 0.80), (0, 0, 1), None)]
-    nx, nz = -0.09, 0.15
-    L = float(np.hypot(nx, nz))
+    nx, ny, nz = CALCINHA_N
+    L = math.sqrt(nx * nx + ny * ny + nz * nz)
     cortes = [((0, 0, 0.985), (0, 0, 1), lambda c: c.z < 1.1)]
     for s in (1.0, -1.0):
         cortes.append((
-            (s * 0.03, 0, 0.865), (s * nx / L, 0, nz / L),
+            (s * 0.03, CALCINHA_Y0, 0.865), (s * nx / L, ny / L, nz / L),
             (lambda s: lambda c: s * c.x > -0.005 and 0.70 < c.z < 1.02)(s)))
     for zc in (1.165, 1.335):
         cortes.append(((0, 0, zc), (0, 0, 1), lambda c: abs(c.x) < 0.30 and 1.08 < c.z < 1.40))

@@ -514,6 +514,8 @@ def construir(P):
         lambda c: c.z > 1.55 * s,
         lambda c: c.z > 1.60 * s and c.z < 1.73 * s and c.y < -0.06 * s,
         lambda c: c.z < 0.13 * s,   # pés
+        # frente do tronco (abdômen e peitoral)
+        lambda c: 1.02 * s < c.z < 1.38 * s and c.y < -0.03 * s and abs(c.x) < 0.15 * s,
     ))
     cortar_bordas_roupa(corpo, P, s)
     decimar(olhos, 120)

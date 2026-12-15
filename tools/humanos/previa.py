@@ -131,6 +131,11 @@ if ORTO:
     if "--cabeca" in sys.argv:
         cam_d.ortho_scale = 1.4
         cam.location = Vector((-1.1, -6, 1.50))
+    if "--zoom" in sys.argv:
+        zz = float(sys.argv[sys.argv.index("--zoom") + 1])
+        cam_d.ortho_scale = 1.6
+        cam.location = Vector((-1.1, -6, zz))
+
     cam.rotation_euler = (math.radians(90), 0, 0)
     alvo = None
 elif MAOS:
