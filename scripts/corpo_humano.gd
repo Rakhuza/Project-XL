@@ -57,12 +57,14 @@ var _yaw_ant := 0.0
 var _ataque := 0.0     # tempo que falta do gesto
 var _dur_ataque := 0.6
 var _tipo_ataque := "corpo"
+const DUR_GOLPE := 0.36
 var _golpe := 0.0      # tempo que falta do recuo por dano
 var _flash := 0.0
 var _cor_flash := Color.WHITE
 var _olhar := 0.0      # giro da cabeça olhando em volta (graus)
 var _olhar_alvo := 0.0
 var _prox_olhar := 3.0
+var _soltas: Array = []  # armas que caíram da mão ao morrer
 var _morte := -1.0     # >= 0 enquanto cai
 var _desloc := Vector3.ZERO  # deslocamento do modelo (quique, peso, investida)
 var _dt := 1.0 / 60.0
@@ -156,7 +158,7 @@ func atacar(tipo: String, duracao: float = -1.0) -> float:
 
 ## Recuo rápido ao levar dano (soma por cima do que estiver fazendo).
 func reagir() -> void:
-	_golpe = 0.28
+	_golpe = DUR_GOLPE
 
 
 func piscar(cor: Color, duracao: float) -> void:
@@ -170,6 +172,7 @@ func cair(cenario: Node) -> void:
 	get_parent().remove_child(self)
 	cenario.add_child(self)
 	global_transform = t
+	_soltar_armas(cenario, t.origin.y)
 	_morte = 0.0
 	_ataque = 0.0
 	set_process(true)
@@ -183,7 +186,13 @@ func _process(delta: float) -> void:
 	rotation.x = q * q * PI * 0.49
 	if _morte > 4.0:
 		position.y -= delta * 0.5
+		for a in _soltas:
+			if is_instance_valid(a):
+				a.position.y -= delta * 0.5
 	if _morte > 5.0:
+		for a in _soltas:
+			if is_instance_valid(a):
+				a.queue_free()
 		queue_free()
 		return
 	_aplicar(_pose())
@@ -234,6 +243,40 @@ func _vestir_armadura(slot: String, d: Dictionary, inst: Node3D) -> void:
 		_recolorir(mi, cores)
 	inst.free()
 	_itens[slot] = suporte
+
+
+## Ao morrer, a arma escapa da mão e cai deitada ao lado do corpo (o escudo fica no braço).
+func _soltar_armas(cenario: Node, chao: float) -> void:
+	for slot in ["mao_direita", "mao_esquerda"]:
+		var suporte: Node3D = _itens.get(slot)
+		if suporte == null or suporte.get_child_count() == 0:
+			continue
+		var lado := "Left" if slot == "mao_esquerda" else "Right"
+		if _armas.get(lado, "") == "escudo":
+			continue
+		var arma := suporte.get_child(0) as Node3D
+		var g := arma.global_transform
+		suporte.remove_child(arma)
+		arma.owner = null
+		cenario.add_child(arma)
+		arma.global_transform = g
+		# deita a arma: o eixo do cabo (+Y) fica horizontal, mantendo a direção
+		var eixo := g.basis.y.normalized()
+		var plano := Vector3(eixo.x, 0.0, eixo.z)
+		if plano.length() < 0.2:
+			plano = g.basis.x
+			plano.y = 0.0
+		plano = plano.normalized()
+		var giro := Quaternion(eixo, plano)
+		var fim := Transform3D(Basis(giro) * g.basis, g.origin)
+		var lado_x := g.basis.x  # escapa um pouco para fora da mão
+		lado_x.y = 0.0
+		fim.origin = Vector3(g.origin.x, chao + 0.03, g.origin.z) + lado_x.normalized() * 0.15
+		var tw := create_tween()
+		tw.tween_property(arma, "global_transform", fim, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_soltas.append(arma)
+		_itens.erase(slot)
+		_armas[lado] = ""
 
 
 ## Arma: presa ao osso da mão (escudo: ao antebraço), sem deformar.
@@ -351,7 +394,7 @@ func _pose() -> Dictionary:
 	# velocidade (misturar os alvos, e não os parâmetros, evita saltos na troca)
 	var cadencia := lerpf(0.70 + 0.18 * v, 1.28 + 0.08 * v, g)
 	var alvos_a := _alvos_pes(0.60, v * 0.60 / maxf(cadencia, 0.1) * 0.88, 0.07, 0.0, 0.0)
-	var alvos_c := _alvos_pes(0.26, v * 0.26 / maxf(cadencia, 0.1), 0.24, 0.16, 1.0)
+	var alvos_c := _alvos_pes(0.26, v * 0.26 / maxf(cadencia, 0.1), 0.20, 0.16, 1.0)
 	var passo := v * lerpf(0.60, 0.26, g) / maxf(cadencia, 0.1)
 	var duty := lerpf(0.60, 0.26, g)
 	var alvos := {}                           # lado -> [z, y_extra, pé, no_chão]
@@ -367,8 +410,8 @@ func _pose() -> Dictionary:
 		# caminhada: mais baixo quando os dois pés estão no chão (fase 0 e 0,5)
 		osc += (1.0 - g) * 0.045 * pow(0.5 + 0.5 * cos(TAU * 2.0 * _fase), 1.5) * smoothstep(0.3, 1.2, v)
 	if g > 0.0:
-		osc += g * 0.035 * (0.5 + 0.5 * cos(TAU * 2.0 * (_fase - 0.13)))
-	var bob := -(lerpf(0.015, 0.035, g) + osc) * mov
+		osc += g * 0.028 * (0.5 + 0.5 * cos(TAU * 2.0 * (_fase - 0.13)))
+	var bob := -(lerpf(0.015, 0.018, g) + osc) * mov
 	bob += -0.006 * (1.0 - mov) + 0.003 * resp * (1.0 - mov)
 	# troca de peso parado (devagar, de um pé para o outro)
 	var peso := sin(_tempo * 0.55) * (1.0 - mov)
@@ -392,7 +435,7 @@ func _pose() -> Dictionary:
 	if _morte >= 0.0:
 		# joelhos cedem e depois as pernas esticam enquanto tomba
 		var agacha := smoothstep(0.0, 0.32, _morte) * (1.0 - smoothstep(0.35, 0.9, _morte))
-		bob = -0.38 * agacha
+		bob = -0.28 * agacha
 	_desloc.y = bob
 	# lado: o peso vai para o pé de apoio (no modelo girado, +X do esqueleto = -X do nó)
 	var lateral := (1.0 - g) * 0.018 * sin(TAU * _fase) * mov
@@ -467,11 +510,16 @@ func _pose() -> Dictionary:
 	if ataque_t >= 0.0:
 		_pose_ataque(p, ataque_t)
 	if _golpe > 0.0:
-		var k := sin(PI * (1.0 - _golpe / 0.28)) * (1.0 - 0.6 * (1.0 - _golpe / 0.28))
-		_somar(p, "Spine", _r(X, -9.0 * k))
-		_somar(p, "Chest", _r(X, -5.0 * k))
-		_somar(p, "Neck", _r(X, -10.0 * k))
-		_desloc.z += 0.04 * k
+		# tranco rápido para trás e volta devagar
+		var u := 1.0 - _golpe / DUR_GOLPE
+		var k := smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.18, 1.0, u))
+		_somar(p, "Spine", _r(X, -14.0 * k) * _r(Y, 8.0 * k))
+		_somar(p, "Chest", _r(X, -9.0 * k))
+		_somar(p, "Neck", _r(X, -16.0 * k) * _r(Z, 6.0 * k))
+		_somar(p, "LeftUpperArm", _r(X, -12.0 * k))
+		_somar(p, "RightUpperArm", _r(X, -12.0 * k))
+		_desloc.z += 0.07 * k
+		_desloc.y -= 0.025 * k
 	if _morte >= 0.0:
 		_pose_morte(p)
 	return p

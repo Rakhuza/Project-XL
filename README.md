@@ -143,7 +143,7 @@ As animações dos humanos são procedurais (`scripts/corpo_humano.gd`), sem arq
 
 - **Locomoção com pés plantados**: o passo é calculado pela velocidade real, com IK de duas juntas nas pernas; caminhada e corrida se misturam conforme a velocidade (pé quase sem deslizar na corrida). Quadril gira e balança, tronco inclina nas curvas, braços oscilam opostos às pernas.
 - **Ataques em fases** (preparação, golpe, recuperação) para espada, arco, magia e cura; o dano/projétil sai no instante do impacto da animação, não no início.
-- **Repouso** com respiração e olhar, **reação a dano** e **queda** ao morrer.
+- **Repouso** com respiração e olhar, **reação a dano** (tranco para trás) e **queda** ao morrer, com a arma escapando da mão e caindo deitada no chão.
 
 Bancada de teste (renderiza quadros e mede deslize dos pés e saltos do quadril):
 
