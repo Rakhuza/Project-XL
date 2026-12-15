@@ -136,3 +136,19 @@ python tools/humanos/previa.py vistas.png --vistas [--mulher]   # frente, lado, 
 ```
 
 Proporções e formas ficam em `tools/humanos/formas.py`.
+
+## Animações
+
+As animações dos humanos são procedurais (`scripts/corpo_humano.gd`), sem arquivos de animação:
+
+- **Locomoção com pés plantados**: o passo é calculado pela velocidade real, com IK de duas juntas nas pernas; caminhada e corrida se misturam conforme a velocidade (pé quase sem deslizar na corrida). Quadril gira e balança, tronco inclina nas curvas, braços oscilam opostos às pernas.
+- **Ataques em fases** (preparação, golpe, recuperação) para espada, arco, magia e cura; o dano/projétil sai no instante do impacto da animação, não no início.
+- **Repouso** com respiração e olhar, **reação a dano** e **queda** ao morrer.
+
+Bancada de teste (renderiza quadros e mede deslize dos pés e saltos do quadril):
+
+```
+godot --path . -s res://tools/bancada/bancada_animacao.gd -- correr --itens espada_longa,escudo_redondo
+```
+
+Modos: `correr`, `andar`, `arrancar`, `parado`, `espada`, `arco`, `magia`, `cura`, `golpe`, `morte`. Opções: `--corpo feminino`, `--vel`, `--quadros`, `--lado/--frente/--tres-quartos`, `--sem-fotos`, `--saida`.

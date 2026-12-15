@@ -125,7 +125,7 @@ func _do_heal(subject) -> bool:
 		return false
 	subject.heal(heal_amount)
 	if _humano != null:
-		_humano.atacar("magia", 0.6)
+		_humano.atacar("cura")
 	subject.flash(Color(0.3, 1.0, 0.4), 0.4)
 	_heal_cd = heal_cooldown
 	return true

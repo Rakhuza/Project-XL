@@ -196,7 +196,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	global_position.y = 0.0
 	if _humano != null:
-		_humano.atualizar(delta, velocity.length() / maxf(base_speed, 0.1))
+		_humano.atualizar(delta, velocity.length())
 
 
 ## Decisões de IA de cada frame. Heróis e inimigos sobrescrevem.
@@ -214,8 +214,18 @@ func has_valid_target() -> bool:
 
 
 func perform_attack(t) -> void:
-	if _humano != null:
-		_humano.atacar(attack_anim, minf(0.6, attack_cooldown * 0.8))
+	if _humano == null:
+		_acertar(t)
+		return
+	# o dano (ou a flecha/magia) sai no instante do golpe da animação
+	var natural: float = CORPO_HUMANO.DURACAO.get(attack_anim, 0.6)
+	var espera: float = _humano.atacar(attack_anim, minf(natural, attack_cooldown * 0.9))
+	get_tree().create_timer(espera, false, true).timeout.connect(_acertar.bind(t))
+
+
+func _acertar(t) -> void:
+	if dead or not is_instance_valid(t) or t.dead:
+		return
 	if ranged:
 		var p := PROJECTILE.new()
 		p.setup(self, t, attack_damage, projectile_color)
@@ -231,6 +241,8 @@ func take_damage(amount: float, source = null) -> void:
 	amount *= 60.0 / (60.0 + defesa)
 	hp = maxf(hp - amount, 0.0)
 	flash(Color(1.0, 0.3, 0.3), 0.25)
+	if _humano != null and hp > 0.0:
+		_humano.reagir()
 	_update_bar()
 	hp_changed.emit(self)
 	if hp <= 0.0:
