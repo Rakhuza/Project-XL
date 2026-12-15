@@ -38,6 +38,8 @@ func _physics_process(delta: float) -> void:
 	if to.length() <= step + 0.2:
 		var src = source if is_instance_valid(source) else null
 		target.take_damage(damage, src)
+		if src != null and src.has_method("efeitos_do_golpe"):
+			src.efeitos_do_golpe(target)
 		queue_free()
 	else:
 		global_position += to.normalized() * step

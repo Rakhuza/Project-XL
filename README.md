@@ -9,9 +9,12 @@ Esta versão cobre as **Fases 0 e 1** do roadmap do documento de planejamento:
 - combate em tempo real com **pausa ativa** (é possível dar ordens com o jogo pausado)
 - IA dos companheiros por **regras** (SE condição ENTÃO ação)
 - 3 tipos de inimigo + 1 chefe, com aggro em grupo e "coleira" para voltar ao acampamento
+- **feras da floresta**: lobo, aranha venenosa, aranha tecelã, filhote de aranha, javali e urso, mais 2 chefes secundários (o Alfa e o Urso Ancião) e 2 chefes principais com fases (a Mãe-Teia e o Cervo Corrompido); veja [docs/inimigos.md](docs/inimigos.md)
+- efeitos de combate: veneno, lentidão (teia), preso (raízes) e derrubado (investida, pisão)
+- materiais que as feras deixam cair, para as profissões
 - navegação (pathfinding) gerada automaticamente a partir do mapa
 
-Os heróis usam os modelos humanos base (`assets/modelos/humanos`) com animação procedural: braços em repouso, caminhada, gesto de ataque (espada, arco ou magia) e queda ao morrer. Inimigos e cenário ainda são formas simples (cápsulas e caixas).
+Os heróis usam os modelos humanos base (`assets/modelos/humanos`) com animação procedural: braços em repouso, caminhada, gesto de ataque (espada, arco ou magia) e queda ao morrer. As feras (`assets/modelos/feras`) também têm animação procedural: trote, mordida, chifrada, patada, uivo, teia, investida e morte. Goblins e cenário ainda são formas simples (cápsulas e caixas).
 
 ## Como rodar
 
@@ -29,6 +32,7 @@ Os heróis usam os modelos humanos base (`assets/modelos/humanos`) com animaçã
 | `F` | trocar formação (Cunha, Linha, Coluna, Caixa) |
 | `Espaço` | pausa ativa |
 | `I` | janela de equipamento do líder |
+| `M` | materiais coletados |
 | `Q` / `E` | girar a câmera |
 | Roda do mouse | zoom |
 | `R` | reiniciar |
@@ -56,7 +60,10 @@ scripts/
   main.gd              monta o mapa, a navegação, os acampamentos e trata cliques e teclas
   unit.gd              base de heróis e inimigos: vida, movimento, ataque
   hero.gd              herói: formação e regras de IA
-  enemy.gd             inimigo: aggro, alerta em grupo, volta para casa
+  enemy.gd             inimigo: aggro, alerta em grupo, volta para casa, habilidades, fases e saque
+  corpo_fera.gd        corpo das feras com animação procedural
+  zona.gd              áreas no chão (teia, veneno, raízes, espinhos, pisão)
+  saque.gd             material caído no chão
   party.gd             grupo: líder, formações e ordens
   projectile.gd        flechas e magias
   corpo_humano.gd      corpo humano animado por código (sem clipes de animação)
@@ -154,3 +161,18 @@ godot --path . -s res://tools/bancada/bancada_animacao.gd -- correr --itens espa
 ```
 
 Modos: `correr`, `andar`, `arrancar`, `parado`, `espada` (`--variante 0/1/2`), `bloqueio`, `arco`, `magia`, `cura`, `golpe`, `morte`. Opções: `--corpo feminino`, `--vel`, `--quadros`, `--lado/--frente/--tres-quartos`, `--sem-fotos`, `--saida`.
+
+## Feras: modelos e testes
+
+```
+tools/feras/gerar_feras.py    gera assets/modelos/feras/*.glb (pip install bpy scikit-image)
+tools/feras/previa_feras.py   prévia renderizada no Blender
+tools/testes/teste_feras.gd   leva o grupo a cada acampamento e confere mortes, fases e saque
+tools/testes/foto_feras.gd    foto das feras em cada pose (parada, andando, ataque, especial, morte)
+```
+
+```
+godot --headless --path . --script res://tools/testes/teste_feras.gd
+godot --headless --path . --script res://tools/testes/teste_feras.gd -- --sem-cura --so "Mãe-Teia"
+```
+

@@ -1,10 +1,12 @@
 extends CanvasLayer
 ## Interface: retratos do grupo com vida e regras de IA, ouro, formação,
-## aviso de pausa, mensagens, ajuda de controles e janela de equipamento (I).
+## aviso de pausa, mensagens, ajuda de controles, janela de equipamento (I),
+## janela de materiais (M), barra de vida do chefe e avisos de fase.
 
 const ITENS := preload("res://scripts/itens.gd")
+const GameData := preload("res://scripts/game_data.gd")
 
-const HELP := "Clique: mover / atacar   ·   Clique num herói, 1-4 ou F1-F4: trocar líder   ·   F: formação\nEspaço: pausa ativa (dá para dar ordens pausado)   ·   I: equipamento   ·   Q / E: girar câmera   ·   Roda: zoom   ·   R: reiniciar"
+const HELP := "Clique: mover / atacar   ·   Clique num herói, 1-4 ou F1-F4: trocar líder   ·   F: formação\nEspaço: pausa ativa (dá para dar ordens pausado)   ·   I: equipamento   ·   M: materiais   ·   Q / E: girar câmera   ·   Roda: zoom   ·   R: reiniciar"
 
 var party = null
 
@@ -15,12 +17,21 @@ var _pause: Label
 var _message: Label
 var _equip: PanelContainer
 var _equip_box: VBoxContainer
+var _mats: PanelContainer
+var _mats_box: VBoxContainer
+var _aviso: Label
+var _aviso_t := 0.0
+var _chefe_box: VBoxContainer
+var _chefe_nome: Label
+var _chefe_barra: ProgressBar
+var _chefe = null
 
 
 func setup(p) -> void:
 	party = p
 	party.changed.connect(_rebuild)
 	party.changed.connect(_rebuild_equip)
+	party.materiais_mudaram.connect(_rebuild_mats)
 	_rebuild()
 
 
@@ -74,6 +85,50 @@ func _ready() -> void:
 	_equip.add_child(_equip_box)
 	add_child(_equip)
 
+	_mats = PanelContainer.new()
+	_mats.anchor_left = 1.0
+	_mats.anchor_right = 1.0
+	_mats.offset_left = -380.0
+	_mats.offset_right = -16.0
+	_mats.offset_top = 80.0
+	_mats.visible = false
+	_mats_box = VBoxContainer.new()
+	_mats_box.add_theme_constant_override("separation", 2)
+	_mats.add_child(_mats_box)
+	add_child(_mats)
+
+	_aviso = _make_label(26)
+	_aviso.anchor_left = 0.5
+	_aviso.anchor_right = 0.5
+	_aviso.offset_left = -500.0
+	_aviso.offset_right = 500.0
+	_aviso.offset_top = 130.0
+	_aviso.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_aviso.add_theme_color_override("font_color", Color(1.0, 0.75, 0.3))
+	_aviso.visible = false
+
+	_chefe_box = VBoxContainer.new()
+	_chefe_box.anchor_left = 0.5
+	_chefe_box.anchor_right = 0.5
+	_chefe_box.offset_left = -260.0
+	_chefe_box.offset_right = 260.0
+	_chefe_box.offset_top = 70.0
+	_chefe_box.visible = false
+	_chefe_nome = Label.new()
+	_chefe_nome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_chefe_nome.add_theme_font_size_override("font_size", 18)
+	_chefe_nome.add_theme_constant_override("outline_size", 6)
+	_chefe_nome.add_theme_color_override("font_outline_color", Color.BLACK)
+	_chefe_box.add_child(_chefe_nome)
+	_chefe_barra = ProgressBar.new()
+	_chefe_barra.custom_minimum_size = Vector2(520, 16)
+	_chefe_barra.show_percentage = false
+	var fill_c := StyleBoxFlat.new()
+	fill_c.bg_color = Color(0.75, 0.12, 0.1)
+	_chefe_barra.add_theme_stylebox_override("fill", fill_c)
+	_chefe_box.add_child(_chefe_barra)
+	add_child(_chefe_box)
+
 	var help := _make_label(14)
 	help.text = HELP
 	help.anchor_top = 1.0
@@ -97,6 +152,78 @@ func _make_label(size: int) -> Label:
 func show_message(text: String) -> void:
 	_message.text = text
 	_message.visible = true
+
+
+## Aviso que some sozinho (fases dos chefes).
+func aviso(text: String, tempo: float = 4.0) -> void:
+	_aviso.text = text
+	_aviso.visible = true
+	_aviso_t = tempo
+
+
+## Mostra a barra do chefe no topo enquanto ele estiver lutando.
+func mostrar_chefe(c) -> void:
+	_chefe = c
+
+
+func _atualizar_chefe(delta: float) -> void:
+	if _aviso_t > 0.0:
+		_aviso_t -= delta
+		_aviso.modulate.a = clampf(_aviso_t, 0.0, 1.0)
+		if _aviso_t <= 0.0:
+			_aviso.visible = false
+	if _chefe == null or not is_instance_valid(_chefe) or _chefe.dead or not _chefe.has_valid_target():
+		if _chefe != null and (not is_instance_valid(_chefe) or _chefe.dead):
+			_chefe = null
+		_chefe_box.visible = false
+		return
+	_chefe_box.visible = true
+	var etapa := ""
+	if not _chefe.fases.is_empty():
+		etapa = "   ·   fase %d/%d" % [_chefe.fase_atual() + 1, _chefe.fases.size() + 1]
+	_chefe_nome.text = _chefe.display_name + etapa
+	_chefe_barra.max_value = _chefe.max_hp
+	_chefe_barra.value = _chefe.hp
+
+
+# --- Janela de materiais ---------------------------------------------------
+
+func toggle_materiais() -> void:
+	_mats.visible = not _mats.visible
+	if _mats.visible:
+		_equip.visible = false
+	_rebuild_mats()
+
+
+func _rebuild_mats() -> void:
+	if _mats == null or not _mats.visible:
+		return
+	for c in _mats_box.get_children():
+		c.queue_free()
+	var titulo := Label.new()
+	titulo.text = "Materiais do grupo"
+	titulo.add_theme_font_size_override("font_size", 18)
+	_mats_box.add_child(titulo)
+	if party.materiais.is_empty():
+		var vazio := Label.new()
+		vazio.text = "(nada ainda; as feras deixam materiais ao morrer)"
+		vazio.modulate = Color(0.7, 0.7, 0.7)
+		_mats_box.add_child(vazio)
+	for id in GameData.MATERIAIS:
+		if not party.materiais.has(id):
+			continue
+		var d: Dictionary = GameData.MATERIAIS[id]
+		var l := Label.new()
+		l.text = "%d × %s" % [party.materiais[id], d["nome"]]
+		l.add_theme_color_override("font_color", d["cor"].lightened(0.3))
+		l.tooltip_text = d.get("uso", "")
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		_mats_box.add_child(l)
+		var u := Label.new()
+		u.text = "    " + d.get("uso", "")
+		u.add_theme_font_size_override("font_size", 11)
+		u.modulate = Color(0.75, 0.75, 0.75)
+		_mats_box.add_child(u)
 
 
 func _rebuild() -> void:
@@ -138,8 +265,9 @@ func _rebuild() -> void:
 		_rows.append({"hero": h, "button": btn, "bar": bar})
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_pause.visible = get_tree().paused
+	_atualizar_chefe(delta)
 	if party == null:
 		return
 	var leader = party.get_leader()
@@ -156,6 +284,8 @@ func _process(_delta: float) -> void:
 
 func toggle_equipment() -> void:
 	_equip.visible = not _equip.visible
+	if _equip.visible:
+		_mats.visible = false
 	_rebuild_equip()
 
 

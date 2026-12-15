@@ -2,6 +2,7 @@ extends Node
 ## Controla o grupo: quem é o líder, a formação e as ordens do jogador.
 
 signal changed
+signal materiais_mudaram
 
 const GameData := preload("res://scripts/game_data.gd")
 
@@ -19,6 +20,13 @@ var formation_index := 0
 var gold := 0
 ## Itens soltos do grupo (ids de scripts/itens.gd).
 var bolsa: Array = GameData.BOLSA_INICIAL.duplicate()
+## Materiais coletados das feras: id -> quantidade (veja GameData.MATERIAIS).
+var materiais := {}
+
+
+func adicionar_material(id: String, qtd: int) -> void:
+	materiais[id] = int(materiais.get(id, 0)) + qtd
+	materiais_mudaram.emit()
 
 
 func add_hero(h) -> void:
