@@ -8,10 +8,17 @@ extends RefCounted
 ##       "lider_tem_alvo"
 ##       "inimigo_a_menos_de" (valor = distância em metros)
 ##   entao: "curar" ou "atacar"
+##
+## Visual dos heróis: "modelo" ("masculino"/"feminino") usa o corpo humano
+## animado; "pele" é o tom de pele e "cor" pinta a roupa. "anim_ataque" escolhe
+## o gesto: "corpo", "arco" ou "magia".
 
 const CLASSES := {
 	"guerreiro": {
 		"nome": "Brann",
+		"modelo": "masculino",
+		"pele": Color(0.74, 0.53, 0.40),
+		"anim_ataque": "corpo",
 		"classe": "Guerreiro",
 		"vida": 220.0,
 		"velocidade": 5.2,
@@ -27,6 +34,9 @@ const CLASSES := {
 	},
 	"arqueiro": {
 		"nome": "Lyra",
+		"modelo": "feminino",
+		"pele": Color(0.76, 0.56, 0.44),
+		"anim_ataque": "arco",
 		"classe": "Arqueira",
 		"vida": 140.0,
 		"velocidade": 5.4,
@@ -43,6 +53,9 @@ const CLASSES := {
 	},
 	"mago_combate": {
 		"nome": "Ignis",
+		"modelo": "masculino",
+		"pele": Color(0.46, 0.31, 0.22),
+		"anim_ataque": "magia",
 		"classe": "Mago de Combate",
 		"vida": 110.0,
 		"velocidade": 5.0,
@@ -59,6 +72,9 @@ const CLASSES := {
 	},
 	"mago_natureza": {
 		"nome": "Sylva",
+		"modelo": "feminino",
+		"pele": Color(0.62, 0.43, 0.30),
+		"anim_ataque": "magia",
 		"classe": "Maga da Natureza",
 		"vida": 120.0,
 		"velocidade": 5.0,

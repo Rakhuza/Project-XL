@@ -344,6 +344,23 @@ def soldar_maos(ob, juntas_mao):
     bm.free()
 
 
+def normais_para_fora(ob):
+    """Garante as faces viradas para fora (volume positivo). Com faces invertidas,
+    o motor do jogo esconde a superfície da frente e mostra o lado de dentro."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    vol = sum(f.verts[0].co.dot(f.verts[1].co.cross(f.verts[2].co)) for f in bm.faces) / 6.0
+    bm.free()
+    if vol < 0:
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        bm.to_mesh(ob.data)
+        bm.free()
+        print("  faces invertidas para fora (volume era negativo)")
+
+
 def normais_ponderadas(ob):
     """Normais ponderadas pela área: triângulos finos (dos cortes) não sujam o sombreamento."""
     ativar(ob)
@@ -588,6 +605,7 @@ def construir(P):
     dedos = ossos_dedos(P, s)
     arm = criar_esqueleto(nome, J, col, dedos)
     calcular_pesos(corpo, J, s, olhos_idx, partes, dedos)
+    normais_para_fora(corpo)
     normais_ponderadas(corpo)
     corpo.parent = arm
     mod = corpo.modifiers.new("Armature", "ARMATURE")

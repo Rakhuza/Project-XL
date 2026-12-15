@@ -11,7 +11,7 @@ Esta versão cobre as **Fases 0 e 1** do roadmap do documento de planejamento:
 - 3 tipos de inimigo + 1 chefe, com aggro em grupo e "coleira" para voltar ao acampamento
 - navegação (pathfinding) gerada automaticamente a partir do mapa
 
-Por enquanto tudo é feito com formas simples (cápsulas e caixas). A ideia é validar se mover e lutar com o grupo é divertido antes de investir em arte.
+Os heróis usam os modelos humanos base (`assets/modelos/humanos`) com animação procedural: braços em repouso, caminhada, gesto de ataque (espada, arco ou magia) e queda ao morrer. Inimigos e cenário ainda são formas simples (cápsulas e caixas).
 
 ## Como rodar
 
@@ -58,6 +58,7 @@ scripts/
   enemy.gd             inimigo: aggro, alerta em grupo, volta para casa
   party.gd             grupo: líder, formações e ordens
   projectile.gd        flechas e magias
+  corpo_humano.gd      corpo humano animado por código (sem clipes de animação)
   camera_rig.gd        câmera isométrica
   hud.gd               interface
 ```

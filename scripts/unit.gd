@@ -1,12 +1,13 @@
 extends CharacterBody3D
 ## Unidade base, herói ou inimigo: vida, movimento com navegação e ataque.
-## Os visuais são formas simples (cápsulas) criadas por código; trocar por
-## modelos 3D depois não muda a lógica.
+## Unidades com "modelo" nos dados usam um corpo humano animado
+## (scripts/corpo_humano.gd); as outras ainda são cápsulas criadas por código.
 
 signal died(unit)
 signal hp_changed(unit)
 
 const PROJECTILE := preload("res://scripts/projectile.gd")
+const CORPO_HUMANO := preload("res://scripts/corpo_humano.gd")
 
 ## 0 = heróis, 1 = inimigos
 var team := 0
@@ -22,6 +23,11 @@ var ranged := false
 var color := Color.WHITE
 var projectile_color := Color.WHITE
 var body_scale := 1.0
+## "masculino" ou "feminino" para usar o modelo humano; vazio = cápsula
+var model_type := ""
+var skin_color := Color(0.78, 0.56, 0.42)
+## "corpo", "arco" ou "magia": gesto do ataque no modelo humano
+var attack_anim := "corpo"
 
 var target = null
 var move_target := Vector3.ZERO
@@ -33,6 +39,7 @@ var _agent: NavigationAgent3D
 var _hp_bar: MeshInstance3D
 var _ring: MeshInstance3D
 var _body_mat: StandardMaterial3D
+var _humano = null
 var _flash := 0.0
 var _flash_color := Color.WHITE
 var _last_nav_target := Vector3(INF, INF, INF)
@@ -51,6 +58,9 @@ func configure(data: Dictionary) -> void:
 	color = data.get("cor", color)
 	projectile_color = data.get("cor_projetil", color)
 	body_scale = data.get("escala", body_scale)
+	model_type = data.get("modelo", model_type)
+	skin_color = data.get("pele", skin_color)
+	attack_anim = data.get("anim_ataque", "arco" if ranged else "corpo")
 
 
 func _ready() -> void:
@@ -75,26 +85,33 @@ func _build_visuals() -> void:
 	shape.position.y = height * 0.5
 	add_child(shape)
 
-	_body_mat = StandardMaterial3D.new()
-	_body_mat.albedo_color = color
+	if model_type != "":
+		# Corpo humano animado; a roupa de baixo usa a cor da classe.
+		_humano = CORPO_HUMANO.new()
+		add_child(_humano)
+		_humano.setup(model_type, skin_color, color)
+		_humano.scale = Vector3.ONE * body_scale
+	else:
+		_body_mat = StandardMaterial3D.new()
+		_body_mat.albedo_color = color
 
-	var body := MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = radius
-	cm.height = height
-	body.mesh = cm
-	body.material_override = _body_mat
-	body.position.y = height * 0.5
-	add_child(body)
+		var body := MeshInstance3D.new()
+		var cm := CapsuleMesh.new()
+		cm.radius = radius
+		cm.height = height
+		body.mesh = cm
+		body.material_override = _body_mat
+		body.position.y = height * 0.5
+		add_child(body)
 
-	# "Nariz" para mostrar para onde a unidade está virada.
-	var nose := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.2, 0.2, 0.4) * body_scale
-	nose.mesh = bm
-	nose.material_override = _body_mat
-	nose.position = Vector3(0.0, height * 0.7, -radius)
-	add_child(nose)
+		# "Nariz" para mostrar para onde a unidade está virada.
+		var nose := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.2, 0.2, 0.4) * body_scale
+		nose.mesh = bm
+		nose.material_override = _body_mat
+		nose.position = Vector3(0.0, height * 0.7, -radius)
+		add_child(nose)
 
 	# Anel de seleção (aparece no líder do grupo).
 	_ring = MeshInstance3D.new()
@@ -136,7 +153,7 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
-	if _flash > 0.0:
+	if _flash > 0.0 and _body_mat != null:
 		_flash = maxf(_flash - delta, 0.0)
 		_body_mat.albedo_color = color.lerp(_flash_color, clampf(_flash * 4.0, 0.0, 1.0))
 
@@ -166,6 +183,8 @@ func _physics_process(delta: float) -> void:
 		_face(vel)
 	move_and_slide()
 	global_position.y = 0.0
+	if _humano != null:
+		_humano.atualizar(delta, velocity.length() / maxf(base_speed, 0.1))
 
 
 ## Decisões de IA de cada frame. Heróis e inimigos sobrescrevem.
@@ -183,6 +202,8 @@ func has_valid_target() -> bool:
 
 
 func perform_attack(t) -> void:
+	if _humano != null:
+		_humano.atacar(attack_anim, minf(0.6, attack_cooldown * 0.8))
 	if ranged:
 		var p := PROJECTILE.new()
 		p.setup(self, t, attack_damage, projectile_color)
@@ -216,6 +237,8 @@ func heal(amount: float) -> void:
 func flash(col: Color, duration: float = 0.3) -> void:
 	_flash_color = col
 	_flash = duration
+	if _humano != null:
+		_humano.piscar(col, duration)
 
 
 func die() -> void:
@@ -223,6 +246,9 @@ func die() -> void:
 	target = null
 	has_move_target = false
 	died.emit(self)
+	if _humano != null:
+		_humano.cair(get_parent())
+		_humano = null
 	queue_free()
 
 
