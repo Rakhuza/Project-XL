@@ -193,5 +193,7 @@ tools/testes/teste_caminhos_floresta.gd   confere se há caminho do início até
 tools/testes/foto_floresta.gd             fotos do mapa (vista de cima e pontos do jogo)
 ```
 
+Teclas de diagnóstico na floresta: F5 SSAO, F6 glow, F7 neblina, F8 luzes dos cogumelos, F9 shaders simples. O SSAO fica desligado: na Radeon RX 580 (Vulkan) ele deixava a tela preta com blocos.
+
 Para mudar o mapa, edite `TRILHAS`, `RIO`, `CLAREIRAS` e `CAVERNA` em `gerar_mapa.py` e rode de novo; os inimigos de cada local ficam em `ACAMPAMENTOS`, no `floresta.gd`.
 
