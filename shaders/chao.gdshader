@@ -61,10 +61,10 @@ void fragment() {
 	float pd = smoothstep(0.3, 0.7, m.a + (n_medio - 0.5) * 0.3);
 	c = mix(c, pedra.rgb * (0.75 + 0.4 * n_medio), pd);
 	// fundo do leito fica escuro e molhado
-	float fundo = smoothstep(-0.2, -0.9, pos_mundo.y);
+	float fundo = (1.0 - smoothstep(-0.9, -0.2, pos_mundo.y));
 	c *= 1.0 - 0.45 * fundo;
 
-	ALBEDO = c;
+	ALBEDO = clamp(c, 0.0, 1.0);
 	ROUGHNESS = mix(0.95, 0.55, max(lm * 0.6, fundo));
 	SPECULAR = 0.3;
 	NORMAL_MAP = normalize(vec3(0.5 + (n_fino - 0.5) * 0.25, 0.5 + (ruido(p * 3.1 + 7.0) - 0.5) * 0.25, 1.0));

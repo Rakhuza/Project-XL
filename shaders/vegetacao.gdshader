@@ -47,14 +47,14 @@ void fragment() {
 		vec3 ab = b - a;
 		float t = clamp(dot(pos_mundo - a, ab) / max(dot(ab, ab), 0.001), 0.0, 1.0);
 		float d = length(pos_mundo - (a + ab * t));
-		float k = smoothstep(raio_corte, raio_corte * 0.8, d) * step(foco_jogador.y + 1.3, pos_mundo.y);
+		float k = (1.0 - smoothstep(raio_corte * 0.8, raio_corte, d)) * step(foco_jogador.y + 1.3, pos_mundo.y);
 		if (k > 0.0 && bayer4(FRAGCOORD.xy) < k) {
 			discard;
 		}
 	}
 	// a cor por vértice vem em sRGB (8 bits); converte para linear
 	vec3 c = pow(COLOR.rgb, vec3(2.2)) * tom.rgb * (0.88 + 0.24 * variacao);
-	ALBEDO = c;
+	ALBEDO = clamp(c, 0.0, 1.0);
 	ROUGHNESS = rugosidade;
 	SPECULAR = 0.25;
 	if (emissao_forca > 0.0) {

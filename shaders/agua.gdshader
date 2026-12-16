@@ -26,7 +26,7 @@ void fragment() {
 	METALLIC = 0.0;
 	SPECULAR = 0.6;
 	// espuma clarinha junto às margens
-	float espuma = smoothstep(0.18, 0.0, centro) * (0.5 + 0.5 * b);
+	float espuma = (1.0 - smoothstep(0.0, 0.18, centro)) * (0.5 + 0.5 * b);
 	ALBEDO = mix(ALBEDO, vec3(0.75, 0.8, 0.78), espuma * 0.5);
 	ALPHA = mix(0.55, 0.9, smoothstep(0.0, 0.5, centro));
 }

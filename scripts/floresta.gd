@@ -213,7 +213,7 @@ func _material_veg(nome_sup: String, tipo: String) -> ShaderMaterial:
 			m.set_shader_parameter("tom", Color(1.0, 1.08, 0.95))
 	elif nome_sup.begins_with("Brilho"):
 		m.set_shader_parameter("emissao", Color(0.4, 0.8, 1.0))
-		m.set_shader_parameter("emissao_forca", 6.0)
+		m.set_shader_parameter("emissao_forca", 3.0)
 	return m
 
 
