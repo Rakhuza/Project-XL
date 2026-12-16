@@ -54,7 +54,7 @@ void fragment() {
 	}
 	// a cor por vértice vem em sRGB (8 bits); converte para linear
 	vec3 c = pow(COLOR.rgb, vec3(2.2)) * tom.rgb * (0.88 + 0.24 * variacao);
-	ALBEDO = clamp(c, 0.0, 1.0);
+	ALBEDO = any(isnan(c)) ? vec3(0.2, 0.3, 0.15) : clamp(c, 0.0, 1.0);
 	ROUGHNESS = rugosidade;
 	SPECULAR = 0.25;
 	if (emissao_forca > 0.0) {

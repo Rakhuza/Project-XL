@@ -21,7 +21,10 @@ void fragment() {
 	float a = ruido(q * 2.0);
 	float b = ruido(q * 4.3 + vec2(TIME * 0.3, 0.0));
 	ALBEDO = mix(cor_rasa.rgb, cor_funda.rgb, smoothstep(0.0, 0.7, centro));
-	NORMAL_MAP = normalize(vec3(0.5 + (a - 0.5) * 0.6, 0.5 + (b - 0.5) * 0.6, 1.0));
+	// ondulação direto na normal (sem NORMAL_MAP, que depende de tangentes)
+	vec3 desvio = vec3(a - 0.5, 0.0, b - 0.5) * 0.35;
+	vec3 n = normalize(NORMAL + (VIEW_MATRIX * vec4(desvio, 0.0)).xyz);
+	NORMAL = any(isnan(n)) ? NORMAL : n;
 	ROUGHNESS = 0.08;
 	METALLIC = 0.0;
 	SPECULAR = 0.6;

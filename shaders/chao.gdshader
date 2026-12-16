@@ -64,8 +64,12 @@ void fragment() {
 	float fundo = (1.0 - smoothstep(-0.9, -0.2, pos_mundo.y));
 	c *= 1.0 - 0.45 * fundo;
 
-	ALBEDO = clamp(c, 0.0, 1.0);
+	ALBEDO = any(isnan(c)) ? grama.rgb : clamp(c, 0.0, 1.0);
 	ROUGHNESS = mix(0.95, 0.55, max(lm * 0.6, fundo));
 	SPECULAR = 0.3;
-	NORMAL_MAP = normalize(vec3(0.5 + (n_fino - 0.5) * 0.25, 0.5 + (ruido(p * 3.1 + 7.0) - 0.5) * 0.25, 1.0));
+	// relevo fino sem NORMAL_MAP: a malha do terreno não tem UV nem tangentes,
+	// e NORMAL_MAP sem tangente vira NaN em GPU de verdade (tela preta)
+	vec3 desvio = vec3(n_fino - 0.5, 0.0, ruido(p * 3.1 + 7.0) - 0.5) * 0.12;
+	vec3 n = normalize(NORMAL + (VIEW_MATRIX * vec4(desvio, 0.0)).xyz);
+	NORMAL = any(isnan(n)) ? NORMAL : n;
 }
