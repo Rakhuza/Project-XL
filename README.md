@@ -33,6 +33,7 @@ Os heróis usam os modelos humanos base (`assets/modelos/humanos`) com animaçã
 | `Espaço` | pausa ativa |
 | `I` | janela de equipamento do líder |
 | `M` | materiais coletados |
+| `T` | trocar entre o mapa de teste e a floresta |
 | `Q` / `E` | girar a câmera |
 | Roda do mouse | zoom |
 | `R` | reiniciar |
@@ -175,4 +176,22 @@ tools/testes/foto_feras.gd    foto das feras em cada pose (parada, andando, ataq
 godot --headless --path . --script res://tools/testes/teste_feras.gd
 godot --headless --path . --script res://tools/testes/teste_feras.gd -- --sem-cura --so "Mãe-Teia"
 ```
+
+## Mapa da floresta
+
+Cena `scenes/floresta.tscn` (tecla `T` no jogo): floresta de 300 m × 300 m com trilhas de terra, um riacho com duas pontes, clareiras para cada chefe, rochas, troncos caídos e uma caverna ao norte (morro com túnel e câmara, onde mora o Urso Ancião). As copas e o teto da caverna ficam transparentes no "tubo" entre a câmera e o líder, para não esconder o grupo.
+
+```
+tools/floresta/gerar_modelos.py      árvores, arbustos, capim, samambaia, pedras, troncos, ponte, cogumelos
+                                     -> assets/modelos/floresta/*.glb
+tools/floresta/gerar_mapa.py         layout (trilhas, rio, clareiras, caverna) e posições de tudo
+                                     -> assets/mapas/floresta/ (terreno.glb, agua.glb, caverna.glb, mapa.json)
+tools/floresta/previa_modelos.py     prévia dos modelos no Blender
+scripts/floresta.gd                  monta a cena a partir desses arquivos (herda de main.gd)
+shaders/                             vegetação (vento + tubo de visão), chão (trilha/lama/folhas/pedra), água
+tools/testes/teste_caminhos_floresta.gd   confere se há caminho do início até cada local
+tools/testes/foto_floresta.gd             fotos do mapa (vista de cima e pontos do jogo)
+```
+
+Para mudar o mapa, edite `TRILHAS`, `RIO`, `CLAREIRAS` e `CAVERNA` em `gerar_mapa.py` e rode de novo; os inimigos de cada local ficam em `ACAMPAMENTOS`, no `floresta.gd`.
 

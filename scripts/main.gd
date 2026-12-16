@@ -316,10 +316,15 @@ func _spawn_party() -> void:
 		h.configure(GameData.CLASSES[class_id])
 		h.class_id = class_id
 		h.team = 0
-		h.position = PARTY_START + offsets[i]
+		h.position = _ponto_inicial() + offsets[i]
 		units.add_child(h)
 		party.add_hero(h)
 		i += 1
+
+
+## Onde o grupo começa (outros mapas, como a floresta, trocam).
+func _ponto_inicial() -> Vector3:
+	return PARTY_START
 
 
 func _spawn_camps() -> void:
@@ -400,6 +405,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				get_tree().paused = false
 				get_tree().reload_current_scene()
+			KEY_T:
+				# troca entre o mapa de teste e a floresta
+				get_tree().paused = false
+				var atual := get_tree().current_scene.scene_file_path
+				get_tree().change_scene_to_file("res://scenes/main.tscn" if atual.ends_with("floresta.tscn")
+					else "res://scenes/floresta.tscn")
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT:
 			_handle_click(event.position)

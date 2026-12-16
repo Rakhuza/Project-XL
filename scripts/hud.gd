@@ -6,7 +6,7 @@ extends CanvasLayer
 const ITENS := preload("res://scripts/itens.gd")
 const GameData := preload("res://scripts/game_data.gd")
 
-const HELP := "Clique: mover / atacar   ·   Clique num herói, 1-4 ou F1-F4: trocar líder   ·   F: formação\nEspaço: pausa ativa (dá para dar ordens pausado)   ·   I: equipamento   ·   M: materiais   ·   Q / E: girar câmera   ·   Roda: zoom   ·   R: reiniciar"
+const HELP := "Clique: mover / atacar   ·   Clique num herói, 1-4 ou F1-F4: trocar líder   ·   F: formação\nEspaço: pausa ativa (dá para dar ordens pausado)   ·   I: equipamento   ·   M: materiais   ·   Q / E: girar câmera   ·   Roda: zoom   ·   R: reiniciar   ·   T: trocar de mapa"
 
 var party = null
 
