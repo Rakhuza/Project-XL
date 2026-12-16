@@ -11,6 +11,9 @@ extends "res://scripts/main.gd"
 ##
 ## As copas e o teto da caverna somem em pontilhado no "tubo" entre a câmera
 ## e o líder (shaders/vegetacao.gdshader, uniforme global foco_jogador).
+##
+## Teclas de diagnóstico (para problemas de imagem em alguma placa de vídeo):
+##   F5 SSAO · F6 glow · F7 neblina · F8 luzes dos cogumelos · F9 shaders simples
 
 const PASTA_MAPA := "res://assets/mapas/floresta/"
 const PASTA_MODELOS := "res://assets/modelos/floresta/"
@@ -55,6 +58,11 @@ const ACAMPAMENTOS := [
 
 var mapa := {}
 var _malhas := {}
+var _env: Environment
+var _luzes: Array = []
+## [alvo, superfície, material próprio, material simples]; alvo é Mesh ou MeshInstance3D
+var _trocas: Array = []
+var _simples := false
 
 
 func _ready() -> void:
@@ -95,7 +103,9 @@ func _build_environment() -> void:
 	env.glow_enabled = true
 	env.glow_intensity = 0.5
 	env.glow_hdr_threshold = 1.2
-	env.ssao_enabled = true
+	# SSAO desligado: quase não aparece com a câmera de cima e deixou a tela
+	# preta com blocos numa Radeon RX 580 (F5 liga para testar)
+	env.ssao_enabled = false
 	env.ssao_radius = 1.5
 	env.ssao_intensity = 1.6
 	env.fog_enabled = true
@@ -104,6 +114,7 @@ func _build_environment() -> void:
 	env.fog_sky_affect = 0.2
 	env_node.environment = env
 	add_child(env_node)
+	_env = env
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52.0, 35.0, 0.0)
@@ -141,6 +152,7 @@ func _build_map() -> void:
 	var mat_chao := ShaderMaterial.new()
 	mat_chao.shader = SH_CHAO
 	_trocar_materiais(terreno, func(_n): return mat_chao)
+	_registrar_no(terreno, _simples_cor(Color(0.3, 0.42, 0.18)))
 	world.add_child(terreno)
 	_caixa(corpo, Vector3(0, -0.5, 0), Vector3(meio * 2, 1.0, meio * 2), 0.0)
 	# bordas
@@ -153,6 +165,9 @@ func _build_map() -> void:
 	var mat_agua := ShaderMaterial.new()
 	mat_agua.shader = SH_AGUA
 	_trocar_materiais(agua, func(_n): return mat_agua)
+	var agua_simples := _simples_cor(Color(0.15, 0.32, 0.36, 0.8))
+	agua_simples.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_registrar_no(agua, agua_simples)
 	for mi in agua.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(agua)
@@ -232,7 +247,10 @@ func _malha(tipo: String) -> Mesh:
 	var mi: MeshInstance3D = cena.find_children("*", "MeshInstance3D", true, false)[0]
 	var m: Mesh = mi.mesh.duplicate()
 	for s in m.get_surface_count():
-		m.surface_set_material(s, _material_veg(m.surface_get_material(s).resource_name, tipo))
+		var nome: String = m.surface_get_material(s).resource_name
+		var proprio := _material_veg(nome, tipo)
+		m.surface_set_material(s, proprio)
+		_trocas.append([m, s, proprio, _simples_vertice(nome, tipo)])
 	cena.free()
 	_malhas[tipo] = m
 	return m
@@ -310,6 +328,7 @@ func _montar_objetos(corpo: StaticBody3D) -> void:
 			luz.omni_range = 9.0
 			luz.position = Vector3(o[1], 0.8, o[2])
 			raiz.add_child(luz)
+			_luzes.append(luz)
 		if o[0] == "cogumelos":
 			n += 1
 
@@ -324,6 +343,7 @@ func _montar_caverna(corpo: StaticBody3D) -> void:
 	m.set_shader_parameter("rugosidade", 0.95)
 	m.set_shader_parameter("raio_corte", 11.0)
 	mi.set_surface_override_material(0, m)
+	_trocas.append([mi, 0, m, _simples_vertice("Pedra", "caverna")])
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(cav)
 	var sombra := MeshInstance3D.new()
@@ -393,3 +413,70 @@ func _spawn_camps() -> void:
 			e.rotation.y = randf() * TAU
 			units.add_child(e)
 			registrar_inimigo(e)
+
+
+# --- Diagnóstico de imagem --------------------------------------------------
+
+func _simples_cor(cor: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = cor
+	m.roughness = 0.9
+	return m
+
+
+func _simples_vertice(nome: String, tipo: String) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.9
+	if tipo in ["capim", "samambaia"]:
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if nome.begins_with("Brilho"):
+		m.emission_enabled = true
+		m.emission = Color(0.4, 0.8, 1.0)
+	return m
+
+
+func _registrar_no(no: Node, simples: Material) -> void:
+	for mi in no.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			_trocas.append([mi, s, mi.get_surface_override_material(s), simples])
+
+
+func _usar_simples(sim: bool) -> void:
+	_simples = sim
+	for t in _trocas:
+		var mat: Material = t[3] if sim else t[2]
+		if t[0] is Mesh:
+			t[0].surface_set_material(t[1], mat)
+		else:
+			t[0].set_surface_override_material(t[1], mat)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var txt := ""
+		match event.keycode:
+			KEY_F5:
+				_env.ssao_enabled = not _env.ssao_enabled
+				txt = "SSAO " + ("ligado" if _env.ssao_enabled else "desligado")
+			KEY_F6:
+				_env.glow_enabled = not _env.glow_enabled
+				txt = "Glow " + ("ligado" if _env.glow_enabled else "desligado")
+			KEY_F7:
+				_env.fog_enabled = not _env.fog_enabled
+				txt = "Neblina " + ("ligada" if _env.fog_enabled else "desligada")
+			KEY_F8:
+				var ligar: bool = _luzes.size() > 0 and not _luzes[0].visible
+				for l in _luzes:
+					l.visible = ligar
+				txt = "Luzes dos cogumelos " + ("ligadas" if ligar else "desligadas")
+			KEY_F9:
+				_usar_simples(not _simples)
+				txt = "Shaders " + ("simples (sem vento/transparência)" if _simples else "da floresta")
+		if txt != "":
+			hud.aviso(txt, 2.5)
+			get_viewport().set_input_as_handled()
+			return
+	super._unhandled_input(event)
+
